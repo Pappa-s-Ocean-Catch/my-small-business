@@ -181,9 +181,16 @@ export function buildChannelFinancialBreakdown(
       continue;
     }
 
-    const payout = order.marketplace_gross_payout ?? roundCurrency(grossSales * 0.7);
-
     if (channel.grossPayout == null || channel.commission == null || channel.netSales == null) continue;
+
+    if (label === 'Uber Eats') {
+      channel.commission = roundCurrency(channel.grossSales * 0.3);
+      channel.grossPayout = roundCurrency(channel.grossSales - channel.commission);
+      channel.netSales = roundCurrency(channel.grossPayout * 0.9);
+      continue;
+    }
+
+    const payout = order.marketplace_gross_payout ?? roundCurrency(grossSales * 0.7);
 
     channel.grossPayout = roundCurrency(channel.grossPayout + payout);
     channel.commission = roundCurrency(channel.grossSales - channel.grossPayout);

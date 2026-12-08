@@ -140,6 +140,32 @@ test('calculates finance by channel from marketplace snapshots', () => {
   );
 });
 
+test('Uber Eats always deducts 30% commission then 10% GST even when netPayout echoes gross or is missing', () => {
+  const [, uberFromEchoedGross] = buildChannelFinancialBreakdown([
+    { ...uberOrder, total: 39.1, marketplace_gross_sales: 39.1, marketplace_gross_payout: 39.1 },
+  ]);
+  assert.deepEqual(uberFromEchoedGross, {
+    label: 'Uber Eats',
+    orders: 1,
+    grossSales: 39.1,
+    commission: 11.73,
+    grossPayout: 27.37,
+    netSales: 24.63,
+  });
+
+  const [, uberFromNullPayout] = buildChannelFinancialBreakdown([
+    { ...uberOrder, total: 100, marketplace_gross_sales: 100, marketplace_gross_payout: null },
+  ]);
+  assert.deepEqual(uberFromNullPayout, {
+    label: 'Uber Eats',
+    orders: 1,
+    grossSales: 100,
+    commission: 30,
+    grossPayout: 70,
+    netSales: 63,
+  });
+});
+
 test('falls back to POS total when a marketplace gross-sales snapshot is missing', () => {
   const [store, uber, doordash] = buildChannelFinancialBreakdown([
     { ...uberOrder, marketplace_gross_sales: null, total: 75 },
