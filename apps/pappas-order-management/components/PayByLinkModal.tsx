@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { Order } from '@my-small-business/types';
-import { findCustomerByPhone, createCustomerIfNotExists, type Customer } from '../lib/customers';
+import { findCustomerByPhone, createCustomerIfNotExists, normalizeAuPhone, type Customer } from '../lib/customers';
 import { associateCustomerWithOrder, createPayByLink } from '../lib/pay-by-link';
 import { ReceiptQrCode } from './ReceiptQrCode';
 import { EditorSheet, FormField, designTokens as t } from '@/components/ui';
@@ -38,9 +38,9 @@ export function PayByLinkModal({ visible, order, onDismiss, onOrderRefresh }: Pr
 
   useEffect(() => {
     if (!visible || paymentUrl) return;
-    const digits = phone.replace(/\D/g, '');
-    const isValidPhone = (digits.length === 10 && (digits.startsWith('04') || digits.startsWith('03')))
-      || (digits.length === 11 && (digits.startsWith('614') || digits.startsWith('613')));
+    const normalizedForLookup = normalizeAuPhone(phone);
+    const digits = normalizedForLookup.replace(/\D/g, '');
+    const isValidPhone = digits.length === 11 && (digits.startsWith('614') || digits.startsWith('613'));
     if (!isValidPhone) {
       setCustomer(null);
       setLookingUpCustomer(false);
@@ -77,7 +77,7 @@ export function PayByLinkModal({ visible, order, onDismiss, onOrderRefresh }: Pr
 
   const handleSend = async () => {
     if (!order || sendInProgress.current) return;
-    const normalizedPhone = phone.trim();
+    const normalizedPhone = normalizeAuPhone(phone);
     if (!normalizedPhone) return Alert.alert('Customer phone', 'Enter the customer phone number first.');
     sendInProgress.current = true;
     setLoading(true);

@@ -6,6 +6,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { getSupabaseClient } from '@my-small-business/supabase/client';
 import { claimReceiptOrder, getReceiptClaimDetails } from '@/app/actions/receipt-claims';
 import { signUpCustomer } from '@/app/actions/customer-auth';
+import {
+  normalizeAuPhone,
+  buildFallbackOrderEmail,
+  isPlaceholderCustomerEmail,
+} from '@/lib/phone-auth';
 import { canSendMagicLink } from '@/app/actions/auth';
 import { sendMagicLinkInvite } from '@/app/actions/email';
 import { completePhoneCustomerProfile } from '@/app/actions/customer-phone-auth';
@@ -15,30 +20,6 @@ const phoneLoginEnabled =
   typeof process.env.NEXT_PUBLIC_ENABLE_CHECKOUT_PHONE_LOGIN === 'string' &&
   (process.env.NEXT_PUBLIC_ENABLE_CHECKOUT_PHONE_LOGIN === 'true' ||
     process.env.NEXT_PUBLIC_ENABLE_CHECKOUT_PHONE_LOGIN === '1');
-
-function normalizeAuPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('61') && digits.length === 11) {
-    return `+${digits}`;
-  }
-  if (digits.startsWith('04') && digits.length === 10) {
-    return `+61${digits.slice(1)}`;
-  }
-  if (phone.startsWith('+614') && phone.replace(/\D/g, '').length === 11) {
-    return `+${phone.replace(/\D/g, '')}`;
-  }
-  return phone.trim();
-}
-
-function buildFallbackOrderEmail(phone: string): string {
-  const normalizedDigits = phone.replace(/\D/g, '');
-  return `phone-${normalizedDigits}@no-email.local`;
-}
-
-function isPlaceholderCustomerEmail(email: string | undefined | null): boolean {
-  if (!email || !email.trim()) return true;
-  return /^phone-\d+@no-email\.local$/i.test(email.trim());
-}
 
 function mapPhoneAuthError(errorMessage: string): string {
   const normalized = errorMessage.toLowerCase();
@@ -133,7 +114,8 @@ export function ClaimReceiptClient() {
     setStatusMessage(null);
 
     startSignupTransition(async () => {
-      const signUpResult = await signUpCustomer(email, password, fullName || undefined, phone || undefined);
+      const normalizedSignupPhone = phone.trim() ? normalizeAuPhone(phone) : undefined;
+      const signUpResult = await signUpCustomer(email, password, fullName || undefined, normalizedSignupPhone);
       if (!signUpResult.success) {
         setErrorMessage(signUpResult.error || 'Failed to create your account.');
         return;
@@ -193,7 +175,7 @@ export function ClaimReceiptClient() {
     startPhoneTransition(async () => {
       try {
         const normalizedPhone = normalizeAuPhone(loginPhone);
-        if (!normalizedPhone.startsWith('+614')) {
+        if (!/^\+614\d{8}$/.test(normalizedPhone)) {
           throw new Error('Please enter a valid Australian mobile number (e.g. +61 4XX XXX XXX).');
         }
 

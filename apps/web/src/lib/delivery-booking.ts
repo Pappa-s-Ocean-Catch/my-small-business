@@ -24,6 +24,54 @@ export interface DeliveryProvider {
   getOnDemandDetails(id: string): Promise<any>;
 }
 
+const TRUNK_ZERO_COUNTRY_CODES = [
+  '353', '351',
+  '61', '64', '44', '84', '60', '62', '63', '65', '66',
+  '81', '82', '86', '91', '92', '94', '27', '33', '49',
+  '31', '32', '41', '43', '45', '46', '47', '48', '34', '30',
+  '1',
+];
+
+function normalizeDeliveryPhone(phone: string): string {
+  if (!phone) return '';
+  const trimmed = phone.trim();
+  if (!trimmed) return '';
+
+  const withoutParenZero = trimmed.replace(/\(\s*0\s*\)/g, '');
+  const digits = withoutParenZero.replace(/\D/g, '');
+  if (!digits) return trimmed;
+
+  if (digits.startsWith('0061')) {
+    const subscriber = digits.slice(4).replace(/^0+/, '');
+    if (subscriber) return `+61${subscriber}`;
+  }
+
+  if (withoutParenZero.startsWith('+')) {
+    for (const cc of TRUNK_ZERO_COUNTRY_CODES) {
+      if (digits.startsWith(cc) && digits.length > cc.length) {
+        const subscriber = digits.slice(cc.length).replace(/^0+/, '');
+        if (subscriber) return `+${cc}${subscriber}`;
+      }
+    }
+    return `+${digits}`;
+  }
+
+  if (/^610+[23478]\d{8}$/.test(digits)) {
+    return `+61${digits.slice(2).replace(/^0+/, '')}`;
+  }
+  if (/^61[23478]\d{8}$/.test(digits)) {
+    return `+${digits}`;
+  }
+  if (/^0[23478]\d{8}$/.test(digits)) {
+    return `+61${digits.slice(1)}`;
+  }
+  if (/^4\d{8}$/.test(digits)) {
+    return `+61${digits}`;
+  }
+
+  return trimmed;
+}
+
 function toDeliveryRequest(row: any): DeliveryRequest {
   return {
     id: row.id,
@@ -60,13 +108,22 @@ export async function bookDelivery(input: BookingRequestInput, repo: DeliveryRep
   if (record.state === 'requested') return toDeliveryRequest(record);
   if (record.state === 'creation_uncertain') return toDeliveryRequest(record);
 
+  const normalizedPhone = normalizeDeliveryPhone(input.recipient.phone);
+  if (!normalizedPhone) {
+    throw new Error('Invalid recipient');
+  }
+  const normalizedRecipient: DeliveryRecipient = {
+    ...input.recipient,
+    phone: normalizedPhone,
+  };
+
   if (record.state === 'quoted' || (record.state === 'needs_confirmation' && !record.shipday_order_id)) {
     const claim = await repo.claim(input.quoteRequestId, ['quoted', 'needs_confirmation'], {
       state: 'creating',
       selected_provider: input.provider,
       accepted_fee: input.acceptedFee,
       currency: input.currency,
-      recipient: input.recipient,
+      recipient: normalizedRecipient,
       order_id: input.orderId || record.order_id
     });
     if (!claim) return toDeliveryRequest(await repo.get(input.quoteRequestId));

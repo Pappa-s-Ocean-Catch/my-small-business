@@ -6,7 +6,7 @@ const { execSync } = require('child_process');
 
 // Compile the TS file on the fly to require it
 const tsPath = path.join(__dirname, 'management.ts');
-execSync(`npx tsc ${tsPath} --target es2022 --module commonjs --skipLibCheck`);
+execSync(`npx tsc ${tsPath} --target es2022 --module commonjs --skipLibCheck --types node`);
 const { getShipdayManagementClient, getDeliveryStoreAddress } = require('./management.js');
 
 test('Shipday Management Client', async (t) => {
@@ -70,6 +70,33 @@ test('Shipday Management Client', async (t) => {
     assert.strictEqual(requestBody.orderNumber, 'ORDER-123');
     assert.strictEqual(requestBody.customerName, 'John Doe');
     assert.strictEqual(requestBody.customerAddress, '1 Main St, Sydney, NSW, 2000');
+  });
+
+  await t.test('createOrder strips zero prefix after country code in recipient phone', async () => {
+    const sentPhones = [];
+    global.fetch = async (_url, options) => {
+      sentPhones.push(JSON.parse(options.body).customerPhoneNumber);
+      return {
+        ok: true,
+        json: async () => ({ orderId: 1000 })
+      };
+    };
+
+    const client = getShipdayManagementClient();
+    for (const phone of ['+610404123456', '+61 0404 123 456', '610404123456', '0404123456']) {
+      await client.createOrder({
+        reference: 'ORDER-PHONE',
+        address: { address_line1: '1 Main St', city: 'Melton', state: 'VIC', postcode: '3337' },
+        recipient: { name: 'Jane Doe', phone }
+      });
+    }
+
+    assert.deepStrictEqual(sentPhones, [
+      '+61404123456',
+      '+61404123456',
+      '+61404123456',
+      '+61404123456',
+    ]);
   });
 
   await t.test('createOrder rejects on failure', async () => {

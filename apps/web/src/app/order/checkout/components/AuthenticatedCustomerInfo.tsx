@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { Icon } from "@/components/Icon";
 import { FaCheckCircle, FaUser, FaInfoCircle } from "react-icons/fa";
+import { normalizeAuPhone } from "@/lib/phone-auth";
 
 interface AuthenticatedCustomerInfoProps {
   isAuthenticated: boolean;
@@ -18,20 +19,14 @@ interface AuthenticatedCustomerInfoProps {
 }
 
 function isValidPhone(phone: string) {
-  const cleaned = phone.replace(/\s+/g, "");
-  return (
-    /^\+614\d{8}$/.test(cleaned) ||
-    /^04\d{8}$/.test(cleaned) ||
-    /^\+61 4\d{2} \d{3} \d{3}$/.test(phone) ||
-    /^04\d{2} \d{3} \d{3}$/.test(phone)
-  );
+  return /^\+61[23478]\d{8}$/.test(normalizeAuPhone(phone));
 }
 
 function formatDisplayPhone(phone: string | undefined): string {
   if (!phone?.trim()) {
     return "";
   }
-  return phone.trim();
+  return normalizeAuPhone(phone);
 }
 
 export function AuthenticatedCustomerInfo({
@@ -95,6 +90,7 @@ export function AuthenticatedCustomerInfo({
     if (!valid) {
       return;
     }
+    setCustomerPhone(normalizeAuPhone(customerPhone));
     setEditing(false);
   };
 

@@ -8,6 +8,7 @@ import { View, StyleSheet, ScrollView } from 'react-native';
 import { Text, TextInput, Surface, useTheme, ActivityIndicator, RadioButton, Divider, HelperText } from 'react-native-paper';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { getDeliveryQuotes, requestDelivery, getDeliveryRequestStatus, lookupOrder } from '../../lib/delivery-management';
+import { normalizeAuPhone } from '../../utils/phone';
 import { canSubmitDelivery, addressKey, needsDeliveryRecovery, deliveryRequestMessage, selectedQuote } from '../../lib/delivery-management-state';
 import type { DeliveryJobAddress, DeliveryRecipient, DeliveryRequest, DeliveryQuoteOption } from '../../../../libs/types/delivery-management';
 
@@ -139,7 +140,10 @@ export function NewDeliveryForm({ onSuccess, onCancel }: Props) {
       provider: quote.provider,
       acceptedFee: quote.fee,
       currency: quote.currency,
-      recipient,
+      recipient: {
+        ...recipient,
+        phone: normalizeAuPhone(recipient.phone),
+      },
       orderId,
     });
   };

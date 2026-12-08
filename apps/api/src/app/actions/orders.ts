@@ -319,6 +319,54 @@ export interface OrderInput {
 // Import types directly from @my-small-business/types instead
 // This prevents runtime evaluation issues with type-only exports
 
+const TRUNK_ZERO_COUNTRY_CODES = [
+  '353', '351',
+  '61', '64', '44', '84', '60', '62', '63', '65', '66',
+  '81', '82', '86', '91', '92', '94', '27', '33', '49',
+  '31', '32', '41', '43', '45', '46', '47', '48', '34', '30',
+  '1',
+];
+
+function normalizeOrderPhone(phone: string): string {
+  if (!phone) return '';
+  const trimmed = phone.trim();
+  if (!trimmed) return '';
+
+  const withoutParenZero = trimmed.replace(/\(\s*0\s*\)/g, '');
+  const digits = withoutParenZero.replace(/\D/g, '');
+  if (!digits) return trimmed;
+
+  if (digits.startsWith('0061')) {
+    const subscriber = digits.slice(4).replace(/^0+/, '');
+    if (subscriber) return `+61${subscriber}`;
+  }
+
+  if (withoutParenZero.startsWith('+')) {
+    for (const cc of TRUNK_ZERO_COUNTRY_CODES) {
+      if (digits.startsWith(cc) && digits.length > cc.length) {
+        const subscriber = digits.slice(cc.length).replace(/^0+/, '');
+        if (subscriber) return `+${cc}${subscriber}`;
+      }
+    }
+    return `+${digits}`;
+  }
+
+  if (/^610+[23478]\d{8}$/.test(digits)) {
+    return `+61${digits.slice(2).replace(/^0+/, '')}`;
+  }
+  if (/^61[23478]\d{8}$/.test(digits)) {
+    return `+${digits}`;
+  }
+  if (/^0[23478]\d{8}$/.test(digits)) {
+    return `+61${digits.slice(1)}`;
+  }
+  if (/^4\d{8}$/.test(digits)) {
+    return `+61${digits}`;
+  }
+
+  return trimmed;
+}
+
 // Create a new order from cart
 export async function createOrder(input: OrderInput): Promise<{ data: Order | null; error: string | null }> {
   try {
@@ -443,10 +491,11 @@ export async function createOrder(input: OrderInput): Promise<{ data: Order | nu
     }
 
     // Create order
+    const normalizedCustomerPhone = normalizeOrderPhone(input.customer_phone);
     const orderData: any = {
       user_id: input.user_id || null,
       customer_email: input.customer_email,
-      customer_phone: input.customer_phone,
+      customer_phone: normalizedCustomerPhone,
       customer_name: input.customer_name || null,
       payment_method: input.payment_method,
       order_channel: input.order_channel ?? 'online',

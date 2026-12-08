@@ -217,7 +217,7 @@ export default function LoginPage() {
       }
 
       const normalizedPhone = normalizeAuPhone(loginPhone);
-      if (!normalizedPhone.startsWith("+614")) {
+      if (!/^\+614\d{8}$/.test(normalizedPhone)) {
         throw new Error("Please enter a valid Australian mobile number (e.g. +61 4XX XXX XXX).");
       }
 

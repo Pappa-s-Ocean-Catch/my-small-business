@@ -2,6 +2,7 @@ import { Linking } from 'react-native';
 import { supabase } from './supabase';
 import { buildStaffAuthorizationHeader } from './pos-api-auth';
 import { getApiUrl } from '../utils/orderUtils';
+import { normalizeAuPhone } from '../utils/phone';
 
 const DEFAULT_STORE_ADDRESS = {
   address_line1: 'Shop 2/87 Unitt Street',
@@ -123,7 +124,10 @@ export async function createStripeCheckoutSession(params: {
 }) {
   const payload = await fetchJson<{ sessionId: string; url: string; shortUrl?: string; serviceFee: number; isTestPhoneCheckout?: boolean }>('/api/payments/create-checkout-session', {
     method: 'POST',
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      ...params,
+      customerPhone: params.customerPhone ? normalizeAuPhone(params.customerPhone) : undefined,
+    }),
   });
   return payload;
 }
@@ -146,7 +150,10 @@ export async function sendPaymentLinkSms(params: {
   const payload = await fetchJson<{ success: true; provider: string; result: string }>('/api/pos/send-payment-link-sms', {
     method: 'POST',
     headers: buildStaffAuthorizationHeader(session.access_token),
-    body: JSON.stringify(params),
+    body: JSON.stringify({
+      ...params,
+      phone: normalizeAuPhone(params.phone),
+    }),
   });
   return payload;
 }

@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import type { Order, OrderItem, OrderItemAddon, OrderStatus, PaymentStatus } from '@my-small-business/types';
 import { getApiUrl, getOrderNotes, getOrderOptions } from '../utils/orderUtils';
+import { normalizePosOrderCustomerPhone } from '../utils/phone';
 import { getSettlementPaymentMethod } from './order-payment-status';
 import type { DeliveryAddressDraft, DeliveryQuoteResult } from './delivery';
 import { isMarketplaceImportDuplicateError } from './marketplace-pos-import';
@@ -727,7 +728,7 @@ export async function savePosOrder(
   items: Array<Omit<OrderItem, 'id' | 'order_id' | 'created_at' | 'addons'> & { addons?: Omit<OrderItemAddon, 'id' | 'order_item_id' | 'created_at'>[] }>
 ): Promise<{ data: Order | null; error: string | null }> {
   try {
-    const normalizedOrderPayload = normalizeOrderOptions(orderPayload);
+    const normalizedOrderPayload = normalizePosOrderCustomerPhone(normalizeOrderOptions(orderPayload));
     const receiptClaimToken =
       shouldGenerateReceiptClaimToken(normalizedOrderPayload)
         ? generateReceiptClaimToken()
@@ -787,7 +788,7 @@ export async function updatePosOrder(
   >> = {}
 ): Promise<{ data: Order | null; error: string | null }> {
   try {
-    const normalizedOrderUpdate = normalizeOrderOptions(orderUpdate);
+    const normalizedOrderUpdate = normalizePosOrderCustomerPhone(normalizeOrderOptions(orderUpdate));
 
     const { data, error } = await supabase.rpc('save_pos_order_atomic', {
       p_order_id: orderId,

@@ -2,6 +2,9 @@ import { loadMarketingAudience } from './marketing-audience';
 import { supabase } from './supabase';
 import { getApiUrl } from '../utils/orderUtils';
 import { customerFromSummary } from '../utils/customer-profile';
+import { normalizeAuPhone, getPhoneLookupValues } from '../utils/phone';
+
+export { normalizeAuPhone, getPhoneLookupValues };
 
 export interface Customer {
   id: string;
@@ -24,35 +27,6 @@ type CreateCustomerPayload = {
   error?: string;
   duplicateField?: 'email' | 'phone';
 };
-
-function normalizeAuPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('61') && digits.length === 11) {
-    return `+${digits}`;
-  }
-  if (digits.startsWith('04') && digits.length === 10) {
-    return `+61${digits.slice(1)}`;
-  }
-  if (phone.startsWith('+614') && digits.length === 11) {
-    return `+${digits}`;
-  }
-  return phone.trim();
-}
-
-function localAuPhone(phone: string): string | null {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('61') && digits.length === 11) {
-    return `0${digits.slice(2)}`;
-  }
-  return null;
-}
-
-function getPhoneLookupValues(phone: string): string[] {
-  const trimmed = phone.trim();
-  const normalized = normalizeAuPhone(trimmed);
-  const local = localAuPhone(normalized);
-  return Array.from(new Set([trimmed, normalized, local].filter(Boolean) as string[]));
-}
 
 function newUuid(): string {
   const randomUuid = globalThis.crypto?.randomUUID;
@@ -371,7 +345,7 @@ export async function createCustomerProfile(input: {
     const normalizedInput = {
       name: input.name.trim(),
       email: input.email?.trim().toLowerCase() || undefined,
-      phone: input.phone?.trim() || undefined,
+      phone: input.phone?.trim() ? normalizeAuPhone(input.phone) : undefined,
     };
 
     if (normalizedInput.email) {

@@ -140,4 +140,10 @@ for (const app of ['web', 'api', 'web-portal']) {
     assert.equal(result.error, null);
     assert.equal(result.data.scheduled_pickup_at, '2026-10-09T01:20:00.000Z');
   });
+  test(`${app}: createOrder normalizes customer_phone removing zero prefix after country code`, async () => {
+    const { actions, inserts } = fixture(app, '2026-10-08T01:00:00Z');
+    const result = await actions.createOrder({ ...input, customer_phone: '+610404123456' });
+    assert.equal(result.error, null);
+    assert.equal(inserts[0].value.customer_phone, '+61404123456');
+  });
 }

@@ -17,7 +17,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import type { Order, OrderItem, OrderItemAddon, PaymentStatus } from '@my-small-business/types';
 import { savePosOrder, updatePaymentStatus, updatePosOrder } from '../lib/orders';
-import { createCustomerIfNotExists, findCustomerByPhone, type Customer } from '../lib/customers';
+import { createCustomerIfNotExists, findCustomerByPhone, normalizeAuPhone, type Customer } from '../lib/customers';
 import { recordCouponRedemption, type Coupon } from '../lib/coupons';
 import {
   calculateDeliveryFees,
@@ -971,8 +971,9 @@ export default function PosScreen() {
   }, []);
 
   const handleSelectCustomer = useCallback((customer: Customer) => {
-    setSelectedCustomer(customer);
-    setCustomerPhone(customer.phone ?? '');
+    const normalizedPhone = customer.phone ? normalizeAuPhone(customer.phone) : '';
+    setSelectedCustomer({ ...customer, phone: normalizedPhone });
+    setCustomerPhone(normalizedPhone);
     setCustomerName(customer.name ?? '');
 
     // Force hide lookup/found feedback to not distract once selected
@@ -987,14 +988,15 @@ export default function PosScreen() {
     const customerIdParam = Array.isArray(params.incomingCallCustomerId) ? params.incomingCallCustomerId[0] : params.incomingCallCustomerId;
     
     if (phoneParam) {
-      setCustomerPhone(phoneParam);
+      const normalizedIncomingPhone = normalizeAuPhone(phoneParam);
+      setCustomerPhone(normalizedIncomingPhone);
       if (nameParam) {
         setCustomerName(nameParam);
       }
       if (customerIdParam) {
         setSelectedCustomer({ 
           id: customerIdParam, 
-          phone: phoneParam, 
+          phone: normalizedIncomingPhone, 
           name: nameParam || 'Unknown' 
         } as Customer);
         setCustomerLookupStatus('found');
@@ -1668,7 +1670,7 @@ export default function PosScreen() {
       return;
     }
 
-    const phone = customerPhone.trim();
+    const phone = customerPhone.trim() ? normalizeAuPhone(customerPhone) : '';
     const name = customerName.trim();
     const isEditingExistingOrder = Boolean(orderId);
     const finalPaymentChoice = paymentOverride ?? paymentChoice;
@@ -1785,7 +1787,7 @@ export default function PosScreen() {
         product_name: getPosCartItemDisplayName(item),
       })), totals, {
         user_id: customerId,
-        customer_phone: phone || editingOrder?.customer_phone || '',
+        customer_phone: phone || (editingOrder?.customer_phone ? normalizeAuPhone(editingOrder.customer_phone) : ''),
         customer_name: name || editingOrder?.customer_name || null,
         payment_method: finalPaymentChoice === 'no_pay' ? (editingOrder?.payment_method ?? 'store') : 'store',
         order_channel: editingOrder?.order_channel ?? 'phone_pickup',
@@ -1873,7 +1875,7 @@ export default function PosScreen() {
       let pendingOrder = pendingOrderForAttempt;
 
       if (!pendingOrder) {
-        const phone = customerPhone.trim();
+        const phone = customerPhone.trim() ? normalizeAuPhone(customerPhone) : '';
         const name = customerName.trim();
         let customerId: string | null = null;
         let customerEmail = '';
@@ -2090,7 +2092,7 @@ export default function PosScreen() {
 
     setCreatingOrder(true);
     try {
-    const phone = customerPhone.trim();
+    const phone = customerPhone.trim() ? normalizeAuPhone(customerPhone) : '';
     const name = customerName.trim();
     let customerId: string | null = null;
     let customerEmail = '';
@@ -2332,7 +2334,7 @@ export default function PosScreen() {
       return;
     }
 
-    const phone = customerPhone.trim();
+    const phone = customerPhone.trim() ? normalizeAuPhone(customerPhone) : '';
     const name = customerName.trim();
     if (!phone) {
       Alert.alert('Delivery', 'Please enter a customer phone number.');
@@ -3194,8 +3196,9 @@ export default function PosScreen() {
           });
 
           if (autoCustomer) {
-            setSelectedCustomer(autoCustomer);
-            if (autoCustomer.phone) setCustomerPhone(autoCustomer.phone);
+            const normalizedAutoPhone = autoCustomer.phone ? normalizeAuPhone(autoCustomer.phone) : '';
+            setSelectedCustomer({ ...autoCustomer, phone: normalizedAutoPhone });
+            if (normalizedAutoPhone) setCustomerPhone(normalizedAutoPhone);
             if (autoCustomer.name) setCustomerName(autoCustomer.name);
             setCustomerLookupStatus('found');
           }

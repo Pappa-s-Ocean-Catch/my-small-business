@@ -64,3 +64,53 @@ test('ASAP availability requests pickup in 10 minutes and delivery in 30 minutes
   assert.equal(payload.deliveryTime, '2026-11-21T00:10:00.000Z');
   assert.equal(quote.estimated_duration_minutes, 50);
 });
+
+test('createDelivery strips trunk zero prefix when country code is present and formats AU numbers as E.164', async () => {
+  process.env.SHIPDAY_API_KEY = 'test';
+  const originalStorePhone = process.env.STORE_PHONE;
+  process.env.STORE_PHONE = '+610397438150';
+  const client = getShipdayClient();
+  const payloads: any[] = [];
+  (client as any).sdk.orderService.insertOrder = async (request: any) => {
+    payloads.push(request.getRequestBody());
+    return { orderId: 1 };
+  };
+
+  try {
+    for (const rawPhone of [
+      '+610404123456',
+      '+61 0404 123 456',
+      '+61 (0) 404 123 456',
+      '610404123456',
+      '00610404123456',
+      '0404 123 456',
+      '404123456',
+      '+61404123456',
+    ]) {
+      await client.createDelivery({
+        customer_name: 'Test',
+        customer_email: 'test@example.com',
+        customer_phone: rawPhone,
+        delivery_address: 'Melton',
+        placed_at: '2026-11-20T23:40:00Z',
+      });
+    }
+
+    for (const sent of payloads) {
+      assert.equal(sent.customerPhoneNumber, '+61404123456');
+      assert.equal(sent.restaurantPhoneNumber, '+61397438150');
+    }
+
+    await client.createDelivery({
+      customer_name: 'NZ Customer',
+      customer_email: 'nz@example.com',
+      customer_phone: '+64 021 123 4567',
+      delivery_address: 'Auckland',
+      placed_at: '2026-11-20T23:40:00Z',
+    });
+    assert.equal(payloads.at(-1).customerPhoneNumber, '+64211234567');
+  } finally {
+    if (originalStorePhone === undefined) delete process.env.STORE_PHONE;
+    else process.env.STORE_PHONE = originalStorePhone;
+  }
+});

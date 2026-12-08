@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateStaffApiRequest } from '@/lib/staff-api-auth';
+import { normalizeAuPhone } from '@/lib/phone-auth';
 import { DeliveryJobAddress } from '../../../../../../../../libs/types/delivery-management';
 
 export async function GET(request: Request) {
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
         reference: order.order_number,
         recipient: {
           name: order.customer_name || 'Customer',
-          phone: order.customer_phone,
+          phone: normalizeAuPhone(order.customer_phone || ''),
           email: order.customer_email
         },
         address,

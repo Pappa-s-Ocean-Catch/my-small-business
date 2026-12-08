@@ -9,6 +9,7 @@ import { FaUser, FaEnvelope, FaShieldAlt } from "react-icons/fa";
 import { Icon } from "@/components/Icon";
 
 import { hasPasswordLogin } from "@/lib/password-auth";
+import { normalizeAuPhone } from "@/lib/phone-auth";
 
 interface Profile {
   id: string;
@@ -80,11 +81,12 @@ export default function ProfilePage() {
     setProfileSaving(true);
     try {
       const supabase = getSupabaseClient();
+      const normalizedPhone = editingPhone.trim() ? normalizeAuPhone(editingPhone) : null;
       const { error } = await supabase
         .from("profiles")
         .update({
           full_name: editingName.trim() || null,
-          phone: editingPhone.trim() || null,
+          phone: normalizedPhone,
         })
         .eq("id", profile.id);
       if (error) {
@@ -93,9 +95,10 @@ export default function ProfilePage() {
       const updated: Profile = {
         ...profile,
         full_name: editingName.trim() || null,
-        phone: editingPhone.trim() || null,
+        phone: normalizedPhone,
       };
       setProfile(updated);
+      setEditingPhone(normalizedPhone || "");
       toast.success("Profile updated.");
     } catch (err) {
       console.error("Error updating profile:", err);

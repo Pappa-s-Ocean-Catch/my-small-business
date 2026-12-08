@@ -7,6 +7,7 @@ import { createServiceRoleClient } from '@my-small-business/supabase/server';
 import type { Order } from '@my-small-business/types';
 import { getShipdayPayloadHash } from '@/lib/shipday-event-dedupe';
 import { getShipdayOrderStatusUpdate, mapShipdayStatus } from '@/lib/shipday-order-status';
+import { normalizeAuPhone } from '@/lib/phone-auth';
 
 export async function createShipdayOrder(orderId: string) {
   try {
@@ -57,7 +58,7 @@ export async function createShipdayOrder(orderId: string) {
       external_order_id: order.order_number,
       customer_name: order.customer_name || 'Customer',
       customer_email: order.customer_email,
-      customer_phone: order.customer_phone,
+      customer_phone: normalizeAuPhone(order.customer_phone || ''),
       delivery_address: addressString,
       pickup_address: [
         process.env.STORE_ADDRESS_LINE1 || process.env.NEXT_PUBLIC_STORE_ADDRESS_LINE1 || '2/87 Unitt Street',

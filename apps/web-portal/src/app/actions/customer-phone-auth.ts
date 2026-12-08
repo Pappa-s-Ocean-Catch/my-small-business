@@ -2,20 +2,7 @@
 
 import { createServiceRoleClient } from "@my-small-business/supabase/server";
 import { mergeExistingCustomerProfileIntoAuthUser } from "@/app/actions/customer-profile-linking";
-
-function normalizeAuPhone(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("61") && digits.length === 11) {
-    return `+${digits}`;
-  }
-  if (digits.startsWith("04") && digits.length === 10) {
-    return `+61${digits.slice(1)}`;
-  }
-  if (phone.startsWith("+614") && phone.replace(/\D/g, "").length === 11) {
-    return `+${phone.replace(/\D/g, "")}`;
-  }
-  return phone.trim();
-}
+import { normalizeAuPhone } from "@/lib/phone-auth";
 
 export async function completePhoneCustomerProfile(input: {
   userId: string;

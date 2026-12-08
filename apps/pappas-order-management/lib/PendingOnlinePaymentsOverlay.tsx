@@ -22,6 +22,7 @@ import {
 } from '@/lib/delivery';
 import { usePendingOnlinePaymentsStore } from '@/stores/pendingOnlinePaymentsStore';
 import { getFriendlyOrderNumber } from '@/utils/orderNumber';
+import { normalizeAuPhone } from '@/utils/phone';
 
 function formatElapsed(createdAt: number, now: number) {
   const diffMs = Math.max(0, now - createdAt);
@@ -282,7 +283,7 @@ export function PendingOnlinePaymentsOverlay() {
     setSmsState(orderId, 'sending', null);
     try {
       await sendPaymentLinkSms({
-        phone: session.customerPhone,
+        phone: normalizeAuPhone(session.customerPhone),
         customerName: session.customerName,
         paymentUrl: session.paymentUrl,
         orderId: session.orderId,
@@ -316,7 +317,7 @@ export function PendingOnlinePaymentsOverlay() {
         orderId: activeOrder.id,
         customerEmail: activeOrder.customer_email || undefined,
         customerName: activeOrder.customer_name || undefined,
-        customerPhone: activeOrder.customer_phone || undefined,
+        customerPhone: activeOrder.customer_phone ? normalizeAuPhone(activeOrder.customer_phone) : undefined,
         items: activeSession.itemSummaries.map((item) => ({
           name: item.productName,
           description: [

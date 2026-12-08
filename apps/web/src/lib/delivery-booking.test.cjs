@@ -142,3 +142,20 @@ test('optional POS link is persisted and linked once provider ID exists', async 
   assert.equal(result.orderId, 'pos-order');
   assert.deepEqual(f.calls, [['create'], ['link', '123'], ['assign', '123', 'estimate-1']]);
 });
+
+test('bookDelivery normalizes recipient phone with zero prefix after country code before creating order', async () => {
+  const { bookDelivery } = loadBooking();
+  const f = fixture();
+  let createdRecipientPhone = null;
+  f.provider.createOrder = async (params) => {
+    createdRecipientPhone = params.recipient.phone;
+    f.calls.push(['create']);
+    return '123';
+  };
+  await bookDelivery({
+    ...input,
+    recipient: { name: 'Customer', phone: '+610404123456' },
+  }, f.repo, f.provider);
+  assert.equal(createdRecipientPhone, '+61404123456');
+  assert.equal(f.row().recipient.phone, '+61404123456');
+});

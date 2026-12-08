@@ -4,7 +4,7 @@ import { ActivityIndicator, Text, TouchableOpacity, View, useWindowDimensions } 
 import { IconButton } from 'react-native-paper';
 
 import type { Customer } from '../../lib/customers';
-import { getRecentCustomers, searchCustomers, getRecentCalls } from '../../lib/customers';
+import { getRecentCustomers, searchCustomers, getRecentCalls, normalizeAuPhone } from '../../lib/customers';
 import { CustomerDirectoryList } from '../customers/CustomerDirectoryList';
 import type { CustomerLookupStatus } from './PosCheckoutPanel';
 import { PosPhoneInputModal } from './PosPhoneInputModal';
@@ -129,7 +129,7 @@ export function PosCustomerSelector({
 
   const recentCallsSheet = (
     <EditorSheet visible={recentCallsVisible} title="Recent calls" onDismiss={() => setRecentCallsVisible(false)} footer={<Button mode="outlined" onPress={() => setRecentCallsVisible(false)}>Cancel</Button>}>
-        {loadingRecentCalls ? <ActivityIndicator /> : recentCalls.length === 0 ? <Text style={{ color: tokens.color.muted }}>No recent calls</Text> : recentCalls.map(call => <TouchableOpacity key={`${call.caller_number}-${call.created_at}`} accessibilityRole="button" accessibilityLabel={`Use ${call.caller_name || call.caller_number}`} onPress={() => { onChangePhone(call.caller_number); if (call.caller_name) onChangeName(call.caller_name); setRecentCallsVisible(false); }} style={{ minHeight: 50, borderWidth: 1, borderColor: tokens.color.border, backgroundColor: tokens.color.surface, padding: 14, borderRadius: 10, gap: 4 }}><Text style={{ color: tokens.color.text }}>{call.caller_name || 'Unknown caller'} · {call.caller_number}</Text><Text style={{ color: tokens.color.muted, fontSize: 12 }}>{new Date(call.created_at).toLocaleString('en-AU')}</Text></TouchableOpacity>)}
+        {loadingRecentCalls ? <ActivityIndicator /> : recentCalls.length === 0 ? <Text style={{ color: tokens.color.muted }}>No recent calls</Text> : recentCalls.map(call => <TouchableOpacity key={`${call.caller_number}-${call.created_at}`} accessibilityRole="button" accessibilityLabel={`Use ${call.caller_name || call.caller_number}`} onPress={() => { onChangePhone(normalizeAuPhone(call.caller_number)); if (call.caller_name) onChangeName(call.caller_name); setRecentCallsVisible(false); }} style={{ minHeight: 50, borderWidth: 1, borderColor: tokens.color.border, backgroundColor: tokens.color.surface, padding: 14, borderRadius: 10, gap: 4 }}><Text style={{ color: tokens.color.text }}>{call.caller_name || 'Unknown caller'} · {call.caller_number}</Text><Text style={{ color: tokens.color.muted, fontSize: 12 }}>{new Date(call.created_at).toLocaleString('en-AU')}</Text></TouchableOpacity>)}
       </EditorSheet>
   );
 

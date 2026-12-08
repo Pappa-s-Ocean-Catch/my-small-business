@@ -102,8 +102,22 @@ for (const entry of ['verify', 'webhook']) {
         assert.equal(f.payloads[0].expectedDeliveryDate, scenario.date);
         assert.equal(f.payloads[0].expectedPickupTime, scenario.pickup);
         assert.equal(f.payloads[0].expectedDeliveryTime, scenario.delivery);
+        assert.equal(f.payloads[0].customerPhoneNumber, '+61400000000');
         assert.equal(f.order.delivery_provider_id, 123);
       }
     });
   }
+
+  test(`${entry}: legacy order with +610404xxx customer_phone strips zero prefix before sending to Shipday`, async t => {
+    const keys = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SHIPDAY_API_KEY'];
+    const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+    keys.forEach(key => { process.env[key] = 'test-only'; });
+    t.after(() => keys.forEach(key => { if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; }));
+    const f = fixture('delivery', false);
+    f.order.customer_phone = '+610404123456';
+    const result = await f[entry]();
+    assert.equal(result.status, 200);
+    assert.equal(f.payloads.length, 1);
+    assert.equal(f.payloads[0].customerPhoneNumber, '+61404123456');
+  });
 }

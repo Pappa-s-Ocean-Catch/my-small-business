@@ -1,10 +1,25 @@
 function normalizePhone(phone: string): string {
-  const digits = phone.replace(/\D/g, '');
-  if (digits.startsWith('61') && digits.length === 11) {
+  const withoutParenZero = phone.trim().replace(/\(\s*0\s*\)/g, '');
+  const digits = withoutParenZero.replace(/\D/g, '');
+  if (digits.startsWith('0061')) {
+    const subscriber = digits.slice(4).replace(/^0+/, '');
+    if (subscriber) return `61${subscriber}`;
+  }
+  if (withoutParenZero.startsWith('+') && digits.startsWith('61') && digits.length > 2) {
+    const subscriber = digits.slice(2).replace(/^0+/, '');
+    if (subscriber) return `61${subscriber}`;
+  }
+  if (/^610+[23478]\d{8}$/.test(digits)) {
+    return `61${digits.slice(2).replace(/^0+/, '')}`;
+  }
+  if (/^61[23478]\d{8}$/.test(digits)) {
     return digits;
   }
-  if (digits.startsWith('04') && digits.length === 10) {
+  if (/^0[23478]\d{8}$/.test(digits)) {
     return `61${digits.slice(1)}`;
+  }
+  if (/^4\d{8}$/.test(digits)) {
+    return `61${digits}`;
   }
   return digits;
 }

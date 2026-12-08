@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { createServiceRoleClient } from '@my-small-business/supabase/server';
 import { updatePaymentStatus, updateOrderStatus } from '@/app/actions/orders';
 import { getShipdayClient } from '@my-small-business/shipday';
+import { normalizeAuPhone } from '@/lib/phone-auth';
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
@@ -241,7 +242,7 @@ export async function POST(request: Request) {
                   pickup_longitude: pickupAddress.longitude,
                   delivery_latitude: dropoffAddress.latitude,
                   delivery_longitude: dropoffAddress.longitude,
-                  customer_phone: orderResult.data.customer_phone || '',
+                  customer_phone: normalizeAuPhone(orderResult.data.customer_phone || ''),
                   customer_name: orderResult.data.customer_name || orderResult.data.customer_email || 'Customer',
                   customer_email: orderResult.data.customer_email || '',
                   external_order_id: orderResult.data.order_number || orderId,

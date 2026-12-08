@@ -6,6 +6,7 @@ import { getPostHogClient } from '@/lib/posthog-server';
 import { calculateServiceFee } from '@/lib/payment-fees';
 import { createPaymentLinkAlias } from '@/lib/payment-link-alias';
 import { createServiceRoleClient } from '@my-small-business/supabase/server';
+import { normalizeAuPhone } from '@/lib/phone-auth';
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
 
@@ -18,7 +19,7 @@ const stripe = stripeSecretKey ? new Stripe(stripeSecretKey) : null;
 const STRIPE_MINIMUM_AMOUNT_AUD = 0.5;
 
 function normalizePhone(phone?: string | null) {
-  return (phone || '').replace(/\D/g, '');
+  return normalizeAuPhone(phone || '').replace(/\D/g, '');
 }
 
 // Stripe fees (Australia): 1.75% + 30c for domestic cards.
@@ -191,7 +192,7 @@ export async function POST(request: Request) {
       metadata: {
         order_id: body.orderId,
         customer_name: body.customerName || '',
-        customer_phone: body.customerPhone || '',
+        customer_phone: body.customerPhone ? normalizeAuPhone(body.customerPhone) : '',
         subtotal: body.subtotal.toFixed(2),
         promotion_discount: (body.promotionDiscount || 0).toFixed(2),
         tax: body.tax.toFixed(2),

@@ -376,7 +376,7 @@ export default function CheckoutPage() {
     try {
       const stored = window.localStorage.getItem("checkout:lastCustomerPhone");
       if (stored) {
-        setCustomerPhone(stored);
+        setCustomerPhone(normalizeAuPhone(stored));
       }
     } catch (err) {
       console.error(
@@ -775,7 +775,7 @@ export default function CheckoutPage() {
               setCustomerEmail(profile.email);
             }
             if (profile.phone) {
-              setCustomerPhone(profile.phone);
+              setCustomerPhone(normalizeAuPhone(profile.phone));
             }
             if (profile.full_name) {
               setCustomerName(profile.full_name);
@@ -969,7 +969,7 @@ export default function CheckoutPage() {
               phone: profile.phone || undefined,
             });
             setCustomerEmail(profile.email || "");
-            setCustomerPhone(profile.phone || "");
+            setCustomerPhone(profile.phone ? normalizeAuPhone(profile.phone) : "");
             setCustomerName(profile.full_name || "");
 
             // Identify user in PostHog
@@ -1033,11 +1033,14 @@ export default function CheckoutPage() {
         throw new Error("Please enter a valid email address");
       }
 
+      const normalizedSignupPhone = signupPhone?.trim()
+        ? normalizeAuPhone(signupPhone)
+        : undefined;
       const result = await signUpCustomer(
         signupEmail.trim().toLowerCase(),
         signupPassword,
         signupFullName?.trim() || undefined,
-        signupPhone?.trim() || undefined,
+        normalizedSignupPhone,
       );
 
       if (!result.success) {
@@ -1102,10 +1105,10 @@ export default function CheckoutPage() {
         id: result.userId || "",
         email: signupEmail,
         full_name: signupFullName || undefined,
-        phone: signupPhone || undefined,
+        phone: normalizedSignupPhone,
       });
       setCustomerEmail(signupEmail);
-      setCustomerPhone(signupPhone || "");
+      setCustomerPhone(normalizedSignupPhone || "");
       setCustomerName(signupFullName || "");
 
       // Identify user in PostHog
@@ -1171,7 +1174,7 @@ export default function CheckoutPage() {
       }
 
       const normalizedPhone = normalizeAuPhone(loginPhone);
-      if (!normalizedPhone.startsWith("+614")) {
+      if (!/^\+614\d{8}$/.test(normalizedPhone)) {
         throw new Error(
           "Please enter a valid Australian mobile number (e.g. +61 4XX XXX XXX).",
         );
@@ -1249,7 +1252,7 @@ export default function CheckoutPage() {
         );
       }
 
-      const profilePhone = profile.phone || normalizedPhone;
+      const profilePhone = normalizeAuPhone(profile.phone || normalizedPhone);
       const finalEmail = profile.email || buildFallbackOrderEmail(profilePhone);
       setCurrentUser({
         id: profile.id,
@@ -1472,9 +1475,16 @@ export default function CheckoutPage() {
         throw new Error(errorMessage);
       }
 
-      if (!customerPhone) {
+      if (!customerPhone.trim()) {
         errorMessage =
           "Please enter your phone number so we can contact you about your order.";
+        throw new Error(errorMessage);
+      }
+
+      const normalizedCustomerPhone = normalizeAuPhone(customerPhone);
+      if (!/^\+61[23478]\d{8}$/.test(normalizedCustomerPhone)) {
+        errorMessage =
+          "Please enter a valid Australian phone number (e.g. 04XX XXX XXX or +61 4XX XXX XXX).";
         throw new Error(errorMessage);
       }
 
@@ -1507,9 +1517,12 @@ export default function CheckoutPage() {
       }
 
       // Prepare order input
+      if (normalizedCustomerPhone !== customerPhone) {
+        setCustomerPhone(normalizedCustomerPhone);
+      }
       const orderInput: OrderInput = {
         customer_email: customerEmail.trim(),
-        customer_phone: customerPhone,
+        customer_phone: normalizedCustomerPhone,
         customer_name: customerName.trim(),
         payment_method: paymentMethod,
         order_channel: "online",
@@ -1597,7 +1610,7 @@ export default function CheckoutPage() {
         try {
           window.localStorage.setItem(
             "checkout:lastCustomerPhone",
-            customerPhone,
+            normalizedCustomerPhone,
           );
         } catch (storageErr) {
           console.error(
@@ -1671,14 +1684,14 @@ export default function CheckoutPage() {
       if (
         isAuthenticated &&
         currentUser?.id &&
-        customerPhone &&
-        customerPhone !== (currentUser.phone ?? "")
+        normalizedCustomerPhone &&
+        normalizedCustomerPhone !== (currentUser.phone ?? "")
       ) {
         try {
           const supabase = getSupabaseClient();
           const { error: profileUpdateError } = await supabase
             .from("profiles")
-            .update({ phone: customerPhone })
+            .update({ phone: normalizedCustomerPhone })
             .eq("id", currentUser.id);
           if (profileUpdateError) {
             console.error(
@@ -1748,7 +1761,7 @@ export default function CheckoutPage() {
               orderId: result.data.id,
               customerEmail: customerEmail,
               customerName: customerName || undefined,
-              customerPhone: customerPhone,
+              customerPhone: normalizedCustomerPhone,
               items: lineItems,
               subtotal,
               promotionDiscount,

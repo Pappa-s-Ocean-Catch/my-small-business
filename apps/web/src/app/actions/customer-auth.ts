@@ -3,6 +3,7 @@
 import { createServiceRoleClient } from '@my-small-business/supabase/server';
 import { getPostHogClient } from '@/lib/posthog-server';
 import { mergeExistingCustomerProfileIntoAuthUser } from '@/app/actions/customer-profile-linking';
+import { normalizeAuPhone } from '@/lib/phone-auth';
 
 // Sign up a new customer
 export async function signUpCustomer(
@@ -35,6 +36,7 @@ export async function signUpCustomer(
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPhone = phone?.trim() ? normalizeAuPhone(phone) : undefined;
     console.log('📧 [CustomerAuth] Normalized email:', normalizedEmail);
 
     // Check if user already exists
@@ -77,7 +79,7 @@ export async function signUpCustomer(
       email_confirm: true, // Auto-confirm for customer signups
       user_metadata: {
         full_name: fullName,
-        phone: phone
+        phone: normalizedPhone
       }
     });
 
@@ -153,7 +155,7 @@ export async function signUpCustomer(
     const mergeResult = await mergeExistingCustomerProfileIntoAuthUser({
       userId: authData.user.id,
       email: normalizedEmail,
-      phone: phone || null,
+      phone: normalizedPhone || null,
       fullName: fullName || null,
     });
 
@@ -169,7 +171,7 @@ export async function signUpCustomer(
         .update({
           role_slug: 'customer',
           full_name: fullName || null,
-          phone: phone || null
+          phone: normalizedPhone || null
         })
         .eq('id', authData.user.id)
         .select()
@@ -197,7 +199,7 @@ export async function signUpCustomer(
           email: authData.user.email,
           role_slug: 'customer',
           full_name: fullName || null,
-          phone: phone || null
+          phone: normalizedPhone || null
         })
         .select()
         .single();

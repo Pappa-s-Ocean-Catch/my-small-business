@@ -1,6 +1,7 @@
 import type { Order } from '@my-small-business/types';
 import type { Customer } from './customers';
 import { getApiUrl } from '../utils/orderUtils';
+import { normalizeAuPhone } from '../utils/phone';
 export { canPayByLink } from '../utils/pay-by-link';
 
 export type PayByLinkResult = {
@@ -18,7 +19,7 @@ export async function associateCustomerWithOrder(
     .update({
       user_id: customer.id,
       customer_name: customer.name || null,
-      customer_phone: customer.phone,
+      customer_phone: customer.phone ? normalizeAuPhone(customer.phone) : '',
       updated_at: new Date().toISOString(),
     })
     .eq('id', orderId)

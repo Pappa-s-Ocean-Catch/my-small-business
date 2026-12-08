@@ -84,6 +84,54 @@ export interface DeliveryStatusResponse {
 
 type JsonLike = string | number | boolean | null | JsonLike[] | { [key: string]: JsonLike };
 
+const TRUNK_ZERO_COUNTRY_CODES = [
+  '353', '351',
+  '61', '64', '44', '84', '60', '62', '63', '65', '66',
+  '81', '82', '86', '91', '92', '94', '27', '33', '49',
+  '31', '32', '41', '43', '45', '46', '47', '48', '34', '30',
+  '1',
+];
+
+export function normalizeShipdayPhone(phone?: string | null): string {
+  if (!phone) return '';
+  const trimmed = phone.trim();
+  if (!trimmed) return '';
+
+  const withoutParenZero = trimmed.replace(/\(\s*0\s*\)/g, '');
+  const digits = withoutParenZero.replace(/\D/g, '');
+  if (!digits) return trimmed;
+
+  if (digits.startsWith('0061')) {
+    const subscriber = digits.slice(4).replace(/^0+/, '');
+    if (subscriber) return `+61${subscriber}`;
+  }
+
+  if (withoutParenZero.startsWith('+')) {
+    for (const cc of TRUNK_ZERO_COUNTRY_CODES) {
+      if (digits.startsWith(cc) && digits.length > cc.length) {
+        const subscriber = digits.slice(cc.length).replace(/^0+/, '');
+        if (subscriber) return `+${cc}${subscriber}`;
+      }
+    }
+    return `+${digits}`;
+  }
+
+  if (/^610+[23478]\d{8}$/.test(digits)) {
+    return `+61${digits.slice(2).replace(/^0+/, '')}`;
+  }
+  if (/^61[23478]\d{8}$/.test(digits)) {
+    return `+${digits}`;
+  }
+  if (/^0[23478]\d{8}$/.test(digits)) {
+    return `+61${digits.slice(1)}`;
+  }
+  if (/^4\d{8}$/.test(digits)) {
+    return `+61${digits}`;
+  }
+
+  return trimmed;
+}
+
 function collectValues(
   value: JsonLike | undefined,
   keyNames: Set<string>,
@@ -313,10 +361,10 @@ class ShipdayClient {
       customerName: req.customer_name,
       customerEmail: req.customer_email,
       customerAddress: req.delivery_address,
-      customerPhoneNumber: req.customer_phone,
+      customerPhoneNumber: normalizeShipdayPhone(req.customer_phone),
       restaurantName: this.getStoreName(),
       restaurantAddress: req.pickup_address || this.getStoreAddressFallback(),
-      restaurantPhoneNumber: this.getStorePhone(),
+      restaurantPhoneNumber: normalizeShipdayPhone(this.getStorePhone()),
       expectedPickupTime: this.toShipdayTime(expectedPickupAt),
       expectedDeliveryDate: this.toShipdayDate(expectedDeliveryAt),
       expectedDeliveryTime: this.toShipdayTime(expectedDeliveryAt),

@@ -14,6 +14,7 @@ function loadClient(path: string, env: Record<string, string>, fetch: typeof glo
     module, exports: module.exports, process: { env }, fetch, URLSearchParams, console,
     require: (name: string) => {
       if (name.endsWith('/orderUtils')) return loadClient('utils/orderUtils.ts', env, fetch);
+      if (name.endsWith('/phone')) return loadClient('utils/phone.ts', env, fetch);
       if (name === './supabase') return {
         supabase: {
           auth: { getSession: async () => ({ data: { session: { access_token: 'staff-token' } } }) },
@@ -45,8 +46,8 @@ for (const base of ['https://api.example.test', 'https://api.example.test/api', 
     await delivery.fetchAddressDetails('place-1');
     await delivery.requestDeliveryQuote({ address_line1: '12 Main Street' });
     await delivery.calculateDeliveryFees({ subtotal: 10, tax: 0, deliveryFee: 5 });
-    await delivery.createStripeCheckoutSession({ orderId: 'order-1' });
-    await delivery.sendPaymentLinkSms({ phone: '0400000000', paymentUrl: 'https://pay.example.test' });
+    await delivery.createStripeCheckoutSession({ orderId: 'order-1', customerPhone: '+610404123456' });
+    await delivery.sendPaymentLinkSms({ phone: '+610404123456', paymentUrl: 'https://pay.example.test' });
     await management.getDeliveryOrders({ from: '2026-10-01', to: '2026-10-26', page: 1 });
     await management.getDeliveryOrderDetail('order-1', 'ref-1');
     await management.lookupOrder('ref-1');
@@ -68,6 +69,8 @@ for (const base of ['https://api.example.test', 'https://api.example.test/api', 
     assert.equal(new URL(requests[0].url).searchParams.get('input'), '12 Main Street');
     assert.equal(new URL(requests[0].url).searchParams.get('country'), 'au');
     assert.equal((requests[5].init?.headers as Record<string, string>).Authorization, 'Bearer staff-token');
+    assert.equal(JSON.parse(String(requests[4].init?.body)).customerPhone, '+61404123456');
+    assert.equal(JSON.parse(String(requests[5].init?.body)).phone, '+61404123456');
     assert.equal((requests[6].init?.headers as Record<string, string>).Authorization, 'Bearer staff-token');
   });
 }
