@@ -97,46 +97,133 @@ export function getShipdayManagementClient() {
   };
   const baseUrl = 'https://api.shipday.com';
 
+  const parseNullableNumber = (value: unknown): number | null => {
+    if (value === null || value === undefined || value === '') return null;
+    const num = typeof value === 'number' ? value : parseFloat(String(value));
+    return Number.isFinite(num) ? num : null;
+  };
+
+  const mapOrderRecord = (o: any): ShipdayDeliveryRecord => {
+    const carrier = o.carrier || o.assignedCarrier || null;
+    const rawFee =
+      o.deliveryFee ??
+      o.costing?.deliveryFee ??
+      o.thirdPartyDeliveryOrder?.fee ??
+      null;
+    return {
+      id: String(o.orderId ?? o.id ?? ''),
+      reference: o.orderNumber || String(o.orderId ?? o.id ?? ''),
+      status:
+        o.orderStatus?.orderState
+        || o.orderState
+        || (typeof o.orderStatus === 'string' ? o.orderStatus : '')
+        || 'UNKNOWN',
+      customerName: o.customer?.name || '',
+      customerPhone: o.customer?.phoneNumber || '',
+      pickupAddress: o.restaurant?.address || '',
+      deliveryAddress: o.customer?.address || '',
+      createdAt: o.activityLog?.placementTime || o.createdDate || o.createdAt || null,
+      driverName: carrier?.name || null,
+      driverPhone: carrier?.phoneNumber || carrier?.phone || null,
+      trackingUrl: o.trackingLink || o.trackingUrl || null,
+      deliveryFee: parseNullableNumber(rawFee),
+      raw: o,
+    };
+  };
+
+  const mapQuoteOption = (quote: any, includeId: boolean): DeliveryQuoteOption => {
+    const rawId = includeId ? (quote.id ?? quote.estimateReference ?? null) : null;
+    const fee = parseNullableNumber(quote.fee) ?? 0;
+    const pickupMinutes = parseNullableNumber(quote.pickupMinutes ?? quote.pickupDuration);
+    const deliveryMinutes = parseNullableNumber(quote.deliveryMinutes ?? quote.deliveryDuration);
+    return {
+      id: typeof rawId === 'string' && rawId.trim() ? rawId.trim() : null,
+      provider: String(quote.name || quote.provider || 'Provider'),
+      fee,
+      currency: quote.currency || 'AUD',
+      pickupAt: quote.pickupTime || null,
+      deliveryAt: quote.deliveryTime || null,
+      pickupMinutes,
+      deliveryMinutes,
+      error: Boolean(quote.error),
+      errorMessage: typeof quote.errorMessage === 'string' && quote.errorMessage.trim()
+        ? quote.errorMessage.trim()
+        : null,
+    };
+  };
+
   return {
-    async listOrders({ status, from, to, page }: { status?: string, from: string, to: string, page: number }): Promise<ShipdayDeliveryPage> {
-      const cursor = page > 1 ? `?cursor=${page}` : '';
-      const response = await fetchWithTimeout(`${baseUrl}/orders/query${cursor}`, {
-        method: 'POST',
+    async listActiveOrders(): Promise<ShipdayDeliveryPage> {
+      const response = await fetchWithTimeout(`${baseUrl}/orders`, {
         headers,
-        body: JSON.stringify({
-          timeCondition: {
-            condition: "CREATED_AT",
-            startTime: from,
-            endTime: to
-          }
-        })
       });
-      if (!response.ok) throw new Error(`Failed to list orders: ${response.statusText}`);
+      if (!response.ok) throw new Error(`Failed to list active orders: ${response.statusText}`);
       const data = await response.json();
-      
-      let allOrders = data.orders || [];
+      const rawOrders = Array.isArray(data) ? data : (data?.orders || []);
+      const terminalStates = new Set(['ALREADY_DELIVERED', 'FAILED_DELIVERY', 'INCOMPLETE']);
+      const activeOrders = rawOrders
+        .map(mapOrderRecord)
+        .filter((record: ShipdayDeliveryRecord) => Boolean(record.id) && !terminalStates.has(record.status));
+
+      return {
+        orders: activeOrders,
+        page: 1,
+        hasMore: false,
+      };
+    },
+
+    async listOrders({ status, from, to, page }: { status?: string, from: string, to: string, page: number }): Promise<ShipdayDeliveryPage> {
+      const BATCH_SIZE = 100;
+      const MAX_AUTO_BATCHES = 10;
+
+      const fetchBatch = async (startCursor?: number) => {
+        const cursorQuery = page > 1 ? `?cursor=${page}` : '';
+        const response = await fetchWithTimeout(`${baseUrl}/orders/query${cursorQuery}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            startTime: from,
+            endTime: to,
+            ...(status ? { orderStatus: status } : {}),
+            ...(typeof startCursor === 'number' && startCursor > 0 ? { startCursor } : {}),
+          }),
+        });
+        if (!response.ok) throw new Error(`Failed to list orders: ${response.statusText}`);
+        return response.json();
+      };
+
+      const firstData = await fetchBatch(page > 1 ? (page - 1) * BATCH_SIZE : undefined);
+      const firstRaw = Array.isArray(firstData) ? firstData : (firstData?.orders || []);
+      const combinedRaw: any[] = [...firstRaw];
+
+      // Auto-paginate when page === 1 and Shipday returns a full 100-record batch
+      if (page === 1 && Array.isArray(firstData) && firstRaw.length === BATCH_SIZE) {
+        for (let batchIdx = 1; batchIdx < MAX_AUTO_BATCHES; batchIdx++) {
+          const nextData = await fetchBatch(batchIdx * BATCH_SIZE);
+          const nextRaw = Array.isArray(nextData) ? nextData : (nextData?.orders || []);
+          if (nextRaw.length === 0) break;
+          combinedRaw.push(...nextRaw);
+          if (nextRaw.length < BATCH_SIZE) break;
+        }
+      }
+
+      const seenIds = new Set<string>();
+      let allOrders: ShipdayDeliveryRecord[] = [];
+      for (const rawItem of combinedRaw) {
+        const mapped = mapOrderRecord(rawItem);
+        if (mapped.id && seenIds.has(mapped.id)) continue;
+        if (mapped.id) seenIds.add(mapped.id);
+        allOrders.push(mapped);
+      }
+
       if (status) {
-        allOrders = allOrders.filter((o: any) => o.orderStatus?.orderState === status);
+        allOrders = allOrders.filter((o: ShipdayDeliveryRecord) => o.status === status);
       }
 
       return {
-        orders: allOrders.map((o: any) => ({
-          id: String(o.orderId),
-          reference: o.orderNumber,
-          status: o.orderStatus?.orderState || 'UNKNOWN',
-          customerName: o.customer?.name || '',
-          customerPhone: o.customer?.phoneNumber || '',
-          pickupAddress: o.restaurant?.address || '',
-          deliveryAddress: o.customer?.address || '',
-          createdAt: o.createdDate || null,
-          driverName: o.carrier?.name || null,
-          driverPhone: o.carrier?.phoneNumber || null,
-          trackingUrl: o.trackingLink || null,
-          deliveryFee: o.deliveryFee ? parseFloat(o.deliveryFee) : null,
-          raw: o
-        })),
+        orders: allOrders,
         page,
-        hasMore: !!data.nextCursor
+        hasMore: Boolean(!Array.isArray(firstData) && firstData?.nextCursor),
       };
     },
 
@@ -167,21 +254,7 @@ export function getShipdayManagementClient() {
       }
 
       return {
-        order: {
-          id: String(match.orderId),
-          reference: match.orderNumber,
-          status: match.orderStatus?.orderState || 'UNKNOWN',
-          customerName: match.customer?.name || '',
-          customerPhone: match.customer?.phoneNumber || '',
-          pickupAddress: match.restaurant?.address || '',
-          deliveryAddress: match.customer?.address || '',
-          createdAt: match.createdDate || null,
-          driverName: match.carrier?.name || null,
-          driverPhone: match.carrier?.phoneNumber || null,
-          trackingUrl: match.trackingLink || null,
-          deliveryFee: match.deliveryFee ? parseFloat(match.deliveryFee) : null,
-          raw: match
-        },
+        order: mapOrderRecord(match),
         onDemand,
         onDemandError
       };
@@ -197,22 +270,7 @@ export function getShipdayManagementClient() {
         const ordersArray = Array.isArray(data) ? data : [data];
         if (ordersArray.length === 0) return null;
         const match = ordersArray[0];
-        
-        return {
-          id: String(match.orderId),
-          reference: match.orderNumber,
-          status: match.orderStatus?.orderState || 'UNKNOWN',
-          customerName: match.customer?.name || '',
-          customerPhone: match.customer?.phoneNumber || '',
-          pickupAddress: match.restaurant?.address || '',
-          deliveryAddress: match.customer?.address || '',
-          createdAt: match.createdDate || null,
-          driverName: match.carrier?.name || null,
-          driverPhone: match.carrier?.phoneNumber || null,
-          trackingUrl: match.trackingLink || null,
-          deliveryFee: match.deliveryFee ? parseFloat(match.deliveryFee) : null,
-          raw: match
-        };
+        return mapOrderRecord(match);
       } catch {
         return null;
       }
@@ -230,17 +288,8 @@ export function getShipdayManagementClient() {
       });
       if (!response.ok) throw new Error(`Failed to get quotes: ${response.statusText}`);
       const data = await response.json();
-      
-      return (data || []).map((quote: any) => ({
-        id: null,
-        provider: quote.name,
-        fee: parseFloat(quote.fee),
-        currency: quote.currency || 'AUD',
-        pickupAt: quote.pickupTime || null,
-        deliveryAt: quote.deliveryTime || null,
-        pickupMinutes: quote.pickupMinutes || null,
-        deliveryMinutes: quote.deliveryMinutes || null
-      }));
+      const rawQuotes = Array.isArray(data) ? data : (data?.options || []);
+      return rawQuotes.map((quote: any) => mapQuoteOption(quote, false));
     },
 
     async createOrder(params: { reference: string, address: DeliveryJobAddress, recipient: DeliveryRecipient }): Promise<string> {
@@ -274,34 +323,35 @@ export function getShipdayManagementClient() {
       });
       if (!response.ok) throw new Error(`Failed to get estimates: ${response.statusText}`);
       const data = await response.json();
-      
-      return (data || []).map((quote: any) => ({
-        id: quote.estimateReference,
-        provider: quote.name,
-        fee: parseFloat(quote.fee),
-        currency: quote.currency || 'AUD',
-        pickupAt: quote.pickupTime || null,
-        deliveryAt: quote.deliveryTime || null,
-        pickupMinutes: quote.pickupMinutes || null,
-        deliveryMinutes: quote.deliveryMinutes || null
-      }));
+      const rawQuotes = Array.isArray(data) ? data : (data?.options || []);
+      return rawQuotes.map((quote: any) => mapQuoteOption(quote, true));
     },
 
     async assignDelivery(id: string, quote: DeliveryQuoteOption): Promise<Record<string, unknown>> {
-      if (!quote.id) throw new Error('Cannot assign delivery without an estimateReference (id)');
+      const orderId = parseInt(id, 10);
+      if (!Number.isFinite(orderId) || orderId <= 0) {
+        throw new Error('Invalid Shipday orderId');
+      }
+      if (!quote.provider || !quote.provider.trim()) {
+        throw new Error('Cannot assign delivery without a provider name');
+      }
+      if (quote.error) {
+        throw new Error(quote.errorMessage || 'Cannot assign an unavailable delivery quote');
+      }
       const response = await fetchWithTimeout(`${baseUrl}/on-demand/assign`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          orderId: parseInt(id, 10),
-          estimateReference: quote.id
+          name: quote.provider.trim(),
+          orderId,
+          ...(quote.id ? { estimateReference: quote.id } : {}),
         })
       });
       if (!response.ok) {
          const errText = await response.text();
          throw new Error(`Failed to assign delivery: ${errText}`);
       }
-      return await response.json();
+      return await response.json().catch(() => ({}));
     },
 
     async getOnDemandDetails(id: string): Promise<Record<string, unknown> | null> {

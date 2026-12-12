@@ -51,6 +51,7 @@ import { getOrder } from '../lib/orders';
 import { usePrinterAutomationStore } from '@/stores/printerAutomationStore';
 import { getOrderPromotionSummary, isFreePromotionOrderItem } from '@/lib/promotion-summary';
 import { PayByLinkModal } from './PayByLinkModal';
+import { DriverTrackingModal } from './delivery-management/DriverTrackingModal';
 import { canPayByLink } from '../utils/pay-by-link';
 import { getMarketplaceOrderDetail } from '@/lib/marketplace';
 import {
@@ -142,6 +143,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const [smartpayMinimized, setSmartpayMinimized] = React.useState(false);
   React.useEffect(() => { if (!smartpayProcessing) setSmartpayMinimized(false); }, [smartpayProcessing]);
   const [showPayByLink, setShowPayByLink] = React.useState(false);
+  const [showTrackingModal, setShowTrackingModal] = React.useState(false);
   const [refreshedOrder, setRefreshedOrder] = React.useState<Order | null>(orderProp);
   const [isMarketplaceSyncing, setIsMarketplaceSyncing] = React.useState(false);
   const [pendingOrderAction, setPendingOrderAction] = React.useState<'cancel' | 'cash' | 'card' | null>(null);
@@ -150,7 +152,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const successfulOrderCount = order ? successfulOrderCounts?.[order.id] : undefined;
   const modalRef = React.useRef<View>(null);
   const closeModal = React.useCallback(() => { if (!isCapturing && !smartpayProcessing) onClose(); }, [isCapturing, smartpayProcessing, onClose]);
-  useModalFocus(modalRef, visible && !showSimulator && !showPayByLink && !showPrinterChoice && !backgroundInert, closeModal);
+  useModalFocus(modalRef, visible && !showSimulator && !showPayByLink && !showTrackingModal && !showPrinterChoice && !backgroundInert, closeModal);
   const receiptRef = React.useRef(null);
   const customerReceiptRef = React.useRef(null);
   const orderPrintState = usePrinterAutomationStore((state) => (
@@ -538,7 +540,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const content = (
       <View style={[styles.container, { paddingBottom: insets.bottom }]}>
         <View ref={modalRef} accessibilityViewIsModal style={[styles.modalShell, styles.modalShellFullScreen]}>
-        <View style={{ flex: 1 }} accessibilityElementsHidden={!!showSimulator || showPayByLink || showPrinterChoice || backgroundInert} importantForAccessibility={showSimulator || showPayByLink || showPrinterChoice || backgroundInert ? 'no-hide-descendants' : 'auto'} pointerEvents={showSimulator || showPayByLink || showPrinterChoice || backgroundInert ? 'none' : 'auto'}>
+        <View style={{ flex: 1 }} accessibilityElementsHidden={!!showSimulator || showPayByLink || showTrackingModal || showPrinterChoice || backgroundInert} importantForAccessibility={showSimulator || showPayByLink || showTrackingModal || showPrinterChoice || backgroundInert ? 'no-hide-descendants' : 'auto'} pointerEvents={showSimulator || showPayByLink || showTrackingModal || showPrinterChoice || backgroundInert ? 'none' : 'auto'}>
         <FullScreenModalHeader
           title={`Order #${getFriendlyOrderNumber(order.order_number)}`}
           subtitle={<TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open customer ${order.customer_name || 'Customer'}`} disabled={isCapturing || smartpayProcessing} hitSlop={8} onPress={() => onCustomerPress(order)}><Text style={[styles.headerMeta, { color: '#b9c8dd' }]}>{order.customer_name || 'Customer'} · {getOrderFulfilmentLabel(order)}</Text></TouchableOpacity>}
@@ -610,8 +612,8 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     {!!order.delivery_vehicle_info && <Text style={styles.deliveryDetailText}>Vehicle: {order.delivery_vehicle_info}</Text>}
                     {!!order.delivery_provider_id && <Text style={styles.deliveryMetaText}>Provider Ref: {order.delivery_provider_id}</Text>}
                     {!!order.delivery_tracking_url && (
-                      <TouchableOpacity onPress={() => Linking.openURL(order.delivery_tracking_url!)}>
-                        <Text style={styles.deliveryTrackingLink}>Open Tracking</Text>
+                      <TouchableOpacity onPress={() => setShowTrackingModal(true)}>
+                        <Text style={styles.deliveryTrackingLink}>Track Driver</Text>
                       </TouchableOpacity>
                     )}
                     {!!order.delivery_instructions && <Text style={styles.deliveryInstructionsText}>Instructions: {order.delivery_instructions}</Text>}
@@ -942,6 +944,17 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
           order={order}
           onDismiss={() => setShowPayByLink(false)}
           onOrderRefresh={(updatedOrder) => onOrderRefresh?.(updatedOrder)}
+        />
+        <DriverTrackingModal
+          visible={showTrackingModal}
+          url={order.delivery_tracking_url || null}
+          title={`Track Order #${getFriendlyOrderNumber(order.order_number)}`}
+          subtitle={
+            order.delivery_driver_name
+              ? `Driver: ${order.delivery_driver_name}`
+              : 'Live courier location'
+          }
+          onClose={() => setShowTrackingModal(false)}
         />
         <FullScreenModal visible={smartpayProcessing && !smartpayMinimized} title="SmartPay payment" subtitle={`Order #${getFriendlyOrderNumber(order.order_number)}`} onClose={() => setSmartpayMinimized(true)} closeLabel="Minimise SmartPay payment" closeIcon="window-minimize" footer={<PaperButton onPress={() => setSmartpayMinimized(true)} icon="window-minimize" contentStyle={{ minHeight: 48 }}>Minimise & keep waiting</PaperButton>}>
           <View style={[styles.smartpayPanel, { flex: 1, justifyContent: 'center', alignSelf: 'center' }]}>

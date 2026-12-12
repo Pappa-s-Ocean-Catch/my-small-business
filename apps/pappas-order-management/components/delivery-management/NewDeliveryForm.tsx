@@ -91,6 +91,7 @@ export function NewDeliveryForm({ onSuccess, onCancel }: Props) {
       if (data.state === 'requested') {
         Alert.alert('Success', 'Delivery booked successfully!');
         queryClient.invalidateQueries({ queryKey: ['delivery-orders'] });
+        queryClient.invalidateQueries({ queryKey: ['delivery-orders-live'] });
         onSuccess?.();
       }
     },
@@ -107,6 +108,7 @@ export function NewDeliveryForm({ onSuccess, onCancel }: Props) {
       if (data.state === 'requested') {
         Alert.alert('Success', 'Delivery booked successfully!');
         queryClient.invalidateQueries({ queryKey: ['delivery-orders'] });
+        queryClient.invalidateQueries({ queryKey: ['delivery-orders-live'] });
         onSuccess?.();
       }
     }

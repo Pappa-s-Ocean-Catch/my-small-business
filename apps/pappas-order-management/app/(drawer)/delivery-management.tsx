@@ -18,7 +18,10 @@ export default function DeliveryManagementScreen() {
 
   const handleSelectOrder = (order: ShipdayDeliveryRecord) => {
     setSelectedOrder(order);
-    setView('detail');
+  };
+
+  const handleCloseDetail = () => {
+    setSelectedOrder(null);
   };
 
   const handleBackToList = () => {
@@ -32,7 +35,7 @@ export default function DeliveryManagementScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <WorkspaceHeader title={view === 'new' ? 'New delivery' : view === 'detail' ? 'Delivery details' : 'Deliveries'} onBack={view !== 'list' ? handleBackToList : undefined} />
+      <WorkspaceHeader title={view === 'new' ? 'New delivery' : 'Deliveries'} onBack={view !== 'list' ? handleBackToList : undefined} />
 
 
       <View style={styles.content}>
@@ -40,16 +43,18 @@ export default function DeliveryManagementScreen() {
           <DeliveryOrdersList onSelectOrder={handleSelectOrder} onNewDelivery={() => setView('new')} />
         )}
 
-        {view === 'detail' && selectedOrder && (
-          <DeliveryOrderDetail
-            id={selectedOrder.id}
-            reference={selectedOrder.reference}
-            onBack={handleBackToList}
-          />
-        )}
-
         {view === 'new' && (
           <NewDeliveryForm onSuccess={handleDeliveryCreated} onCancel={handleBackToList} />
+        )}
+
+        {selectedOrder && (
+          <DeliveryOrderDetail
+            visible={Boolean(selectedOrder)}
+            id={selectedOrder.id}
+            reference={selectedOrder.reference}
+            initialOrder={selectedOrder}
+            onBack={handleCloseDetail}
+          />
         )}
       </View>
     </SafeAreaView>

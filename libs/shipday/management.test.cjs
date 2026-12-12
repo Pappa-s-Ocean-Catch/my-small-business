@@ -15,30 +15,72 @@ test('Shipday Management Client', async (t) => {
     global.fetch = originalFetch;
   });
 
-  await t.test('listOrders uses correct url, cursor and authorization', async () => {
+  await t.test('listOrders uses top-level startTime/endTime, cursor and parses array or object response', async () => {
+    let parsedBody = null;
     global.fetch = async (url, options) => {
       assert.ok(url.includes('/orders/query?cursor=2'), 'cursor appended correctly');
       assert.strictEqual(options.headers['Authorization'], 'Basic ');
+      parsedBody = JSON.parse(options.body);
       
       return {
         ok: true,
-        json: async () => ({
-          orders: [
-            { orderId: 123, orderNumber: 'REF-1', orderStatus: { orderState: 'ACTIVE' } },
-            { orderId: 124, orderNumber: 'REF-2', orderStatus: { orderState: 'COMPLETED' } }
-          ],
-          nextCursor: 'abc'
-        })
+        json: async () => ([
+          { orderId: 123, orderNumber: 'REF-1', orderStatus: { orderState: 'ACTIVE' } },
+          { orderId: 124, orderNumber: 'REF-2', orderStatus: { orderState: 'ALREADY_DELIVERED' } }
+        ])
       };
     };
 
     const client = getShipdayManagementClient();
-    const result = await client.listOrders({ status: 'ACTIVE', from: 'time1', to: 'time2', page: 2 });
+    const result = await client.listOrders({ status: 'ALREADY_DELIVERED', from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z', page: 2 });
+    assert.strictEqual(parsedBody.startTime, '2026-12-01T00:00:00Z');
+    assert.strictEqual(parsedBody.endTime, '2026-12-02T00:00:00Z');
     assert.strictEqual(result.orders.length, 1);
-    assert.strictEqual(result.orders[0].id, '123');
-    assert.strictEqual(result.orders[0].reference, 'REF-1');
-    assert.strictEqual(result.hasMore, true);
+    assert.strictEqual(result.orders[0].id, '124');
+    assert.strictEqual(result.orders[0].reference, 'REF-2');
     assert.strictEqual(result.page, 2);
+  });
+
+  await t.test('listActiveOrders calls GET /orders and maps active records including assignedCarrier', async () => {
+    global.fetch = async (url, options) => {
+      assert.strictEqual(url, 'https://api.shipday.com/orders');
+      assert.strictEqual(options.method || 'GET', 'GET');
+      return {
+        ok: true,
+        json: async () => ([
+          {
+            orderId: 501,
+            orderNumber: 'ORD-501',
+            orderStatus: { orderState: 'NOT_ASSIGNED' },
+            customer: { name: 'Alice', phoneNumber: '+61404123456', address: '10 High St' },
+            restaurant: { address: '2/87 Unitt St' },
+            costing: { deliveryFee: '9.50' },
+          },
+          {
+            orderId: 502,
+            orderNumber: 'ORD-502',
+            orderStatus: { orderState: 'STARTED' },
+            assignedCarrier: { name: 'Bob', phoneNumber: '+61400111222' },
+            trackingLink: 'https://track.shipday.com/502',
+          },
+          {
+            orderId: 503,
+            orderNumber: 'ORD-503',
+            orderStatus: { orderState: 'ALREADY_DELIVERED' },
+          },
+        ]),
+      };
+    };
+
+    const client = getShipdayManagementClient();
+    const result = await client.listActiveOrders();
+    assert.strictEqual(result.orders.length, 2);
+    assert.strictEqual(result.orders[0].id, '501');
+    assert.strictEqual(result.orders[0].status, 'NOT_ASSIGNED');
+    assert.strictEqual(result.orders[0].driverName, null);
+    assert.strictEqual(result.orders[0].deliveryFee, 9.5);
+    assert.strictEqual(result.orders[1].id, '502');
+    assert.strictEqual(result.orders[1].driverName, 'Bob');
   });
 
   await t.test('createOrder sends correct mapped address and references', async () => {
@@ -114,10 +156,50 @@ test('Shipday Management Client', async (t) => {
     }), /Invalid address/);
   });
   
-  await t.test('assignDelivery explicit assignment', async () => {
+  await t.test('getEstimates maps id or estimateReference, durations, and provider errors', async () => {
+    global.fetch = async (url) => {
+      assert.ok(url.endsWith('/on-demand/estimate/501'));
+      return {
+        ok: true,
+        json: async () => ([
+          {
+            id: 'est-dd-1',
+            name: 'DoorDash',
+            fee: '11.25',
+            currency: 'AUD',
+            pickupDuration: 12,
+            deliveryDuration: 28,
+            error: false,
+          },
+          {
+            name: 'Uber',
+            fee: 0,
+            error: true,
+            errorMessage: 'No couriers nearby',
+          },
+        ]),
+      };
+    };
+
+    const client = getShipdayManagementClient();
+    const quotes = await client.getEstimates('501');
+    assert.strictEqual(quotes.length, 2);
+    assert.strictEqual(quotes[0].id, 'est-dd-1');
+    assert.strictEqual(quotes[0].provider, 'DoorDash');
+    assert.strictEqual(quotes[0].fee, 11.25);
+    assert.strictEqual(quotes[0].pickupMinutes, 12);
+    assert.strictEqual(quotes[0].deliveryMinutes, 28);
+    assert.strictEqual(quotes[0].error, false);
+    assert.strictEqual(quotes[1].provider, 'Uber');
+    assert.strictEqual(quotes[1].error, true);
+    assert.strictEqual(quotes[1].errorMessage, 'No couriers nearby');
+  });
+
+  await t.test('assignDelivery sends required provider name, integer orderId, and estimateReference', async () => {
     global.fetch = async (url, options) => {
       assert.ok(url.endsWith('/on-demand/assign'));
       const body = JSON.parse(options.body);
+      assert.strictEqual(body.name, 'Uber');
       assert.strictEqual(body.orderId, 123);
       assert.strictEqual(body.estimateReference, 'est-abc');
       return {

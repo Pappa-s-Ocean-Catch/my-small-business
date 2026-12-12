@@ -32,6 +32,8 @@ const proxy = runProcess('node', ['scripts/http-to-https-proxy.mjs'], {
   env: {
     ...process.env,
     NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED || '0',
+    HTTP_PROXY_PORT: process.env.HTTP_PROXY_PORT || '3001',
+    HTTPS_PROXY_TARGET: process.env.HTTPS_PROXY_TARGET || 'https://localhost:3000',
   },
 });
 

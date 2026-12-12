@@ -3,6 +3,7 @@ import { buildStaffAuthorizationHeader } from './pos-api-auth';
 import { getApiUrl } from '../utils/orderUtils';
 import type { 
   DeliveryJobAddress, 
+  DeliveryQuoteOption,
   DeliveryRecipient, 
   DeliveryRequest,
   ShipdayDeliveryPage,
@@ -44,9 +45,31 @@ export async function getDeliveryOrders(params: { status?: string, from: string,
   return posAuthenticatedFetch<ShipdayDeliveryPage>(`/api/pos/delivery-management/orders?${query.toString()}`);
 }
 
+export async function getLiveDeliveryOrders(): Promise<ShipdayDeliveryPage> {
+  return posAuthenticatedFetch<ShipdayDeliveryPage>('/api/pos/delivery-management/orders?mode=live');
+}
+
 export async function getDeliveryOrderDetail(id: string, reference: string): Promise<ShipdayDeliveryDetail> {
   const query = new URLSearchParams({ reference }).toString();
   return posAuthenticatedFetch<ShipdayDeliveryDetail>(`/api/pos/delivery-management/orders/${encodeURIComponent(id)}?${query}`);
+}
+
+export async function getDeliveryOrderEstimates(id: string): Promise<{ quotes: DeliveryQuoteOption[] }> {
+  return posAuthenticatedFetch<{ quotes: DeliveryQuoteOption[] }>(`/api/pos/delivery-management/orders/${encodeURIComponent(id)}/estimates`);
+}
+
+export async function assignDeliveryOrder(
+  id: string,
+  quote: DeliveryQuoteOption,
+  reference?: string
+): Promise<{ shipdayOrderId: string; provider: string; trackingUrl: string | null }> {
+  return posAuthenticatedFetch<{ shipdayOrderId: string; provider: string; trackingUrl: string | null }>(
+    `/api/pos/delivery-management/orders/${encodeURIComponent(id)}/assign`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ quote, reference }),
+    }
+  );
 }
 
 export async function lookupOrder(reference: string): Promise<{ id: string, reference: string, recipient: DeliveryRecipient, address: DeliveryJobAddress | null, deliveryProviderId: string | null }> {

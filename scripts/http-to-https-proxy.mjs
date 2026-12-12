@@ -1,9 +1,9 @@
 import http from 'node:http';
 
-const port = Number(process.env.HTTP_PROXY_PORT || 3001);
-const target = process.env.HTTPS_PROXY_TARGET || 'https://localhost:3000';
+const port = Number(process.env.HTTP_PROXY_PORT || 3010);
+const target = process.env.HTTPS_PROXY_TARGET || 'https://localhost:3002';
 
-const hopByHopHeaders = new Set([
+const hopByHopRequestHeaders = new Set([
   'connection',
   'keep-alive',
   'proxy-authenticate',
@@ -15,7 +15,18 @@ const hopByHopHeaders = new Set([
   'host',
 ]);
 
+// Node's fetch() transparently decompresses upstream bodies, so strip
+// content-encoding and content-length along with hop-by-hop response headers.
+const strippedResponseHeaders = new Set([
+  ...hopByHopRequestHeaders,
+  'content-encoding',
+  'content-length',
+]);
+
 async function readRequestBody(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    return undefined;
+  }
   const chunks = [];
   for await (const chunk of req) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -23,36 +34,56 @@ async function readRequestBody(req) {
   return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
 }
 
-function filterHeaders(headers) {
+function filterRequestHeaders(headers) {
   return Object.fromEntries(
     Object.entries(headers).filter(([key, value]) => {
       if (!value) return false;
-      return !hopByHopHeaders.has(key.toLowerCase());
+      return !hopByHopRequestHeaders.has(key.toLowerCase());
     })
   );
 }
 
+function filterResponseHeaders(upstreamHeaders) {
+  const out = {};
+  for (const [key, value] of upstreamHeaders.entries()) {
+    const lower = key.toLowerCase();
+    if (strippedResponseHeaders.has(lower) || lower === 'set-cookie') {
+      continue;
+    }
+    out[key] = value;
+  }
+  if (typeof upstreamHeaders.getSetCookie === 'function') {
+    const cookies = upstreamHeaders.getSetCookie();
+    if (cookies.length > 0) {
+      out['set-cookie'] = cookies;
+    }
+  }
+  return out;
+}
+
 const server = http.createServer(async (req, res) => {
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  });
+
   try {
     const body = await readRequestBody(req);
     const upstreamUrl = new URL(req.url || '/', target);
-    const controller = new AbortController();
-
-    req.on('close', () => controller.abort());
 
     const upstream = await fetch(upstreamUrl, {
       method: req.method,
-      headers: filterHeaders(req.headers),
+      headers: filterRequestHeaders(req.headers),
       body,
       signal: controller.signal,
+      redirect: 'manual',
     });
 
-    res.writeHead(
-      upstream.status,
-      Object.fromEntries(upstream.headers.entries())
-    );
+    res.writeHead(upstream.status, filterResponseHeaders(upstream.headers));
 
-    if (!upstream.body) {
+    if (!upstream.body || req.method === 'HEAD') {
       res.end();
       return;
     }
@@ -63,6 +94,9 @@ const server = http.createServer(async (req, res) => {
 
     res.end();
   } catch (error) {
+    if (controller.signal.aborted) {
+      return;
+    }
     if (!res.headersSent) {
       res.writeHead(502, { 'content-type': 'application/json' });
     }

@@ -19,6 +19,8 @@ export interface DeliveryQuoteOption {
   deliveryAt: string | null;
   pickupMinutes: number | null;
   deliveryMinutes: number | null;
+  error?: boolean;
+  errorMessage?: string | null;
 }
 
 export interface ShipdayDeliveryRecord {

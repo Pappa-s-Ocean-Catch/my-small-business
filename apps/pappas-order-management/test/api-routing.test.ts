@@ -49,7 +49,19 @@ for (const base of ['https://api.example.test', 'https://api.example.test/api', 
     await delivery.createStripeCheckoutSession({ orderId: 'order-1', customerPhone: '+610404123456' });
     await delivery.sendPaymentLinkSms({ phone: '+610404123456', paymentUrl: 'https://pay.example.test' });
     await management.getDeliveryOrders({ from: '2026-10-01', to: '2026-10-26', page: 1 });
+    await management.getLiveDeliveryOrders();
     await management.getDeliveryOrderDetail('order-1', 'ref-1');
+    await management.getDeliveryOrderEstimates('order-1');
+    await management.assignDeliveryOrder('order-1', {
+      id: 'est-1',
+      provider: 'DoorDash',
+      fee: 10,
+      currency: 'AUD',
+      pickupAt: null,
+      deliveryAt: null,
+      pickupMinutes: 10,
+      deliveryMinutes: 25,
+    });
     await management.lookupOrder('ref-1');
     await management.getDeliveryQuotes({ address_line1: '12 Main Street' });
     await management.requestDelivery({ quoteRequestId: 'quote-1' });
@@ -57,15 +69,19 @@ for (const base of ['https://api.example.test', 'https://api.example.test/api', 
     await orders.notifyDeliveryReady('order-1');
     await orders.refreshDeliveryStatus('order-1');
 
-    assert.deepEqual(requests.map(({ url }) => new URL(url).origin), Array(14).fill('https://api.example.test'));
+    assert.deepEqual(requests.map(({ url }) => new URL(url).origin), Array(17).fill('https://api.example.test'));
     assert.deepEqual(requests.map(({ url }) => new URL(url).pathname), [
       '/api/places/autocomplete', '/api/places/details', '/api/delivery/quote',
       '/api/payments/calculate-fees', '/api/payments/create-checkout-session', '/api/pos/send-payment-link-sms',
-      '/api/pos/delivery-management/orders', '/api/pos/delivery-management/orders/order-1',
+      '/api/pos/delivery-management/orders', '/api/pos/delivery-management/orders',
+      '/api/pos/delivery-management/orders/order-1',
+      '/api/pos/delivery-management/orders/order-1/estimates',
+      '/api/pos/delivery-management/orders/order-1/assign',
       '/api/pos/delivery-management/lookup-order', '/api/pos/delivery-management/quotes',
       '/api/pos/delivery-management/requests', '/api/pos/delivery-management/requests/request-1',
       '/api/delivery/ready', '/api/delivery/status',
     ]);
+    assert.equal(new URL(requests[7].url).searchParams.get('mode'), 'live');
     assert.equal(new URL(requests[0].url).searchParams.get('input'), '12 Main Street');
     assert.equal(new URL(requests[0].url).searchParams.get('country'), 'au');
     assert.equal((requests[5].init?.headers as Record<string, string>).Authorization, 'Bearer staff-token');
