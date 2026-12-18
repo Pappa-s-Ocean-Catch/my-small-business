@@ -110,3 +110,38 @@ export function createLoginModalHandoff(waitForDismiss: boolean) {
     },
   };
 }
+
+export type MarketplaceLoginDraft = {
+  cookies: string;
+  ddAttKey: string;
+  businessId: string;
+  storeId: string;
+};
+type LoginConfig = Record<string, string | number | boolean | null>;
+
+/** Capture is explicit: later portal requests must not overwrite a reviewed manual edit. */
+export function createMarketplaceLoginDraft(cookies: string, saved: LoginConfig, captured: Record<string, string | number>): MarketplaceLoginDraft {
+  const config = { ...saved, ...captured };
+  return {
+    cookies,
+    ddAttKey: typeof config.ddAttKey === 'string' ? config.ddAttKey : '',
+    businessId: String(config.businessId ?? ''),
+    storeId: String(config.storeId ?? ''),
+  };
+}
+
+export function buildMarketplaceLoginPayload(provider: Provider, draft: MarketplaceLoginDraft, saved: LoginConfig) {
+  validateLoginCookies(provider, draft.cookies);
+  if (/[\r\n]/.test(draft.cookies)) throw new Error('Paste the cookie header value on a single line.');
+  const providerConfig = { ...saved };
+  if (provider === 'doordash') {
+    if (!draft.ddAttKey.trim() || /[\r\n]/.test(draft.ddAttKey)) throw new Error('Enter a valid DD ATT Key, or return to Orders and capture it again.');
+    for (const key of ['businessId', 'storeId'] as const) {
+      if (!Number.isSafeInteger(Number(draft[key])) || Number(draft[key]) <= 0) throw new Error('Enter valid Business ID and Store ID values.');
+      providerConfig[key] = draft[key].trim();
+    }
+    // DoorDash owns this opaque value. Never decode, encode, or change its case.
+    providerConfig.ddAttKey = draft.ddAttKey;
+  }
+  return { cookies: draft.cookies.trim(), providerConfig };
+}

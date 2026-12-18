@@ -1,5 +1,6 @@
 import {
   createMarketplaceProviderClient,
+  getMarketplaceUpstreamStatus,
   type MarketplaceHistoryOptions,
   type MarketplaceOrderDetailMode,
   type MarketplaceProvider,
@@ -18,7 +19,7 @@ type LocalClientInput = {
 };
 
 function isUnauthorized(error: unknown) {
-  return error instanceof Error && /\(401\)/.test(error.message);
+  return getMarketplaceUpstreamStatus(error) === 401;
 }
 
 export function createMarketplaceLocalClient(input: LocalClientInput): MarketplaceProviderClient & { invalidate(provider?: MarketplaceProvider): void } {

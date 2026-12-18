@@ -1,3 +1,4 @@
+import { MarketplaceRequestError, marketplaceDiagnostics } from './request-error';
 import type { MarketplaceHistoryOptions, MarketplaceOrderDetailMode, MarketplaceSessionBundle, MarketplaceTransport } from './contracts';
 import { buildUberActivePayload } from './uber-active';
 import { readMarketplaceResponse } from './provider-response';
@@ -10,7 +11,19 @@ const FLAGS = '{"featureKey":"OrdersList","isMobile":"false","isEmbedded":"false
 function restaurant(cookies: string) { const id = cookies.match(/(?:^|;\s*)selectedRestaurant=([^;]+)/)?.[1]?.trim(); if (!id) throw new Error('Uber Eats request failed: missing selected restaurant'); return id; }
 function headers(cookies: string, referer: string, featureFlags?: string) { return { accept: '*/*', 'accept-language': 'en-GB,en-US;q=0.9,en;q=0.8', 'content-type': 'application/json', origin: 'https://merchants.ubereats.com', referer, ...BROWSER_HEADERS, 'sec-fetch-site': 'same-origin', 'x-csrf-token': 'x', ...(featureFlags ? { 'x-feature-flags': featureFlags } : {}), Cookie: cookies }; }
 function localDate(parts: MarketplaceDateParts, end = false) { return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}${end ? ' 23:59:59' : ' 00:00:00'}`; }
-async function request(transport: MarketplaceTransport, operation: string, url: string, init: RequestInit) { const response = await transport({ url, init }); const { payload, rejection } = await readMarketplaceResponse(response); if (!response.ok) throw new Error(`Uber Eats ${operation} request failed (${response.status}; response=${rejection})`); return { payload, status: response.status }; }
+async function request(transport: MarketplaceTransport, operation: string, url: string, init: RequestInit) {
+  let response: Response;
+  try { response = await transport({ url, init }); }
+  catch (error) {
+    const failure = error instanceof Error ? error : new Error('Uber Eats transport failed');
+    Object.assign(failure, { diagnostics: marketplaceDiagnostics(url, init) });
+    throw failure;
+  }
+  const { payload, rejection } = await readMarketplaceResponse(response);
+  const diagnostics = marketplaceDiagnostics(url, init, response, rejection, payload);
+  if (!response.ok) throw new MarketplaceRequestError(`Uber Eats ${operation} request failed (${response.status}; response=${rejection})`, response.status, diagnostics);
+  return { payload, status: response.status, diagnostics };
+}
 
 export function createUberEatsClient(transport: MarketplaceTransport) {
   return {

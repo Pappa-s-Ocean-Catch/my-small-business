@@ -82,3 +82,20 @@ test('local Uber detail preserves store instructions through the shared native t
   const detail = await client.getOrderDetail('uber_eats', 'workflow-note', { mode: 'live' });
   assert.equal(detail.storeInstructions, '2 potato cakes please 🙏 NO DIM SIMS');
 });
+
+test('refreshes a rejected session once for the current HTTP error message format', async () => {
+  let calls = 0;
+  let invalidations = 0;
+  const client = createMarketplaceLocalClient({
+    getSessionBundle: async () => session,
+    invalidate: () => { invalidations++; },
+    createProviderClient: () => ({
+      getActiveOrders: async () => { calls++; throw new Error('DoorDash active request failed (401; response=json-authentication)'); },
+      getHistory: async () => ({ provider: 'doordash', orders: [], nextCursor: null }),
+      getOrderDetail: async () => ({ provider: 'doordash', workflowUuid: 'order-1', orderId: '', orderUUID: '' }),
+    }),
+  });
+  await assert.rejects(client.getActiveOrders('doordash'), /401/);
+  assert.equal(calls, 2);
+  assert.equal(invalidations, 1);
+});

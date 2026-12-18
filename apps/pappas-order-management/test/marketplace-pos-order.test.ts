@@ -897,3 +897,46 @@ test('manual POS drafts retain Uber store instructions with resolution notes', a
   assert.match(notes, /^2 potato cakes please 🙏 NO DIM SIMS\n/);
   assert.match(notes, /Check modifiers:/);
 });
+
+test('DoorDash creation reuses existing payout fields with commission-derived values', async () => {
+  const { service, saveCalls } = createFailOpenService();
+  const result = await service.importMarketplaceOrder({ ...detail, provider: 'doordash', sourceName: 'DoorDash', totalAmount: 30.9, netPayout: '', commissionAmount: 9.27, commissionTaxAmount: 0.93 });
+  assert.equal(result.error, null);
+  assert.equal(saveCalls[0].orderPayload.marketplace_gross_sales, 30.9);
+  assert.equal(saveCalls[0].orderPayload.marketplace_gross_payout, 20.7);
+  assert.equal(Object.keys(saveCalls[0].orderPayload).some((key) => key.startsWith('marketplace_commission')), false);
+});
+
+test('DoorDash history enriches existing payout without changing POS totals/items', async () => {
+  const updates: MarketplaceUpdateCall[] = [];
+  const service = createExistingOrderService({ ...existingOrder, order_status: 'completed' }, updates, 'doordash');
+  const result = await service.importMarketplaceOrder({ ...detail, provider: 'doordash', sourceName: 'DoorDash', commissionAmount: 9.27, totalAmount: 30.9, netPayout: 'A$21.63', orderJobState: 'COMPLETED' });
+  assert.equal(result.error, null);
+  assert.deepEqual(updates[0].update, { order_status: 'completed', marketplace_gross_sales: 30.9, marketplace_gross_payout: 21.63 });
+});
+
+test('DoorDash details without commission retain existing payout behavior', async () => {
+  const updates: MarketplaceUpdateCall[] = [];
+  const order = { ...existingOrder, order_status: 'completed', marketplace_gross_payout: 21.63 } as Order;
+  const service = createExistingOrderService(order, updates, 'doordash');
+  const result = await service.importMarketplaceOrder({ ...detail, provider: 'doordash', sourceName: 'DoorDash', commissionAmount: null, orderJobState: 'COMPLETED' });
+  assert.equal(result.error, null);
+  assert.equal(updates.length, 0);
+  assert.equal(result.order?.marketplace_gross_payout, 21.63);
+});
+
+test('identical DoorDash payout snapshots do not cause repeated writes', async () => {
+  const updates: MarketplaceUpdateCall[] = [];
+  const order = { ...existingOrder, order_status: 'completed', marketplace_gross_sales: 30.9, marketplace_gross_payout: 21.63 } as Order;
+  const service = createExistingOrderService(order, updates, 'doordash');
+  await service.importMarketplaceOrder({ ...detail, provider: 'doordash', sourceName: 'DoorDash', commissionAmount: 9.27, totalAmount: 30.9, netPayout: 'A$21.63', orderJobState: 'COMPLETED' });
+  assert.equal(updates.length, 0);
+});
+
+test('new commission corrects a legacy payout using existing columns', async () => {
+  const updates: MarketplaceUpdateCall[] = [];
+  const order = { ...existingOrder, order_status: 'completed', marketplace_gross_sales: 100, marketplace_gross_payout: 100 } as Order;
+  const service = createExistingOrderService(order, updates, 'doordash');
+  await service.importMarketplaceOrder({ ...detail, provider: 'doordash', sourceName: 'DoorDash', commissionAmount: 30, totalAmount: 100, netPayout: '', orderJobState: 'COMPLETED' });
+  assert.equal(updates[0].update.marketplace_gross_payout, 70);
+});

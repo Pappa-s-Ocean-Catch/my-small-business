@@ -214,3 +214,10 @@ test('normalizes mixed-case sales fields before classifying marketplace finance'
     ]
   );
 });
+
+test('DoorDash reports use the existing actual payout snapshot', () => {
+  const [, , result] = buildChannelFinancialBreakdown([{ ...doordashOrder, marketplace_gross_sales: 30.9, marketplace_gross_payout: 21.63 }]);
+  assert.equal(result.commission, 9.27);
+  assert.equal(result.grossPayout, 21.63);
+  assert.equal(result.netSales, 19.47);
+});

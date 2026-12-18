@@ -1,3 +1,4 @@
+import { MarketplaceRequestError, marketplaceDiagnostics } from './request-error';
 import type { MarketplaceHistoryOptions, MarketplaceOrderDetailMode, MarketplaceSessionBundle, MarketplaceTransport } from './contracts';
 import type { MarketplaceDateParts } from './uber-eats-client';
 import { buildDoorDashActivePayload } from './doordash-active';
@@ -16,7 +17,9 @@ async function request(transport: MarketplaceTransport, operation: string, url: 
       operation, url, method: init.method,
       errorName: error instanceof Error ? error.name : 'UnknownError',
     }));
-    throw error;
+    const failure = error instanceof Error ? error : new Error('DoorDash transport failed');
+    Object.assign(failure, { diagnostics: marketplaceDiagnostics(url, init) });
+    throw failure;
   }
   const { payload, rejection } = await readMarketplaceResponse(response);
   if (!response.ok) {
@@ -27,9 +30,9 @@ async function request(transport: MarketplaceTransport, operation: string, url: 
       requestId: response.headers.get('x-request-id'),
       cloudflareRay: response.headers.get('cf-ray'),
     }));
-    throw new Error(`DoorDash ${operation} request failed (${response.status}; response=${rejection})`);
+    throw new MarketplaceRequestError(`DoorDash ${operation} request failed (${response.status}; response=${rejection})`, response.status, marketplaceDiagnostics(url, init, response, rejection, payload));
   }
-  return { payload, status: response.status };
+  return { payload, status: response.status, diagnostics: marketplaceDiagnostics(url, init, response, rejection, payload) };
 }
 
 export function createDoorDashClient(transport: MarketplaceTransport) {

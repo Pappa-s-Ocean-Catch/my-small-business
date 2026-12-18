@@ -48,3 +48,10 @@ test('actual provider fetch failures never replace the saved session', async () 
     assert.equal(saved, false, `saved after failed ${failedStage} validation`);
   }
 });
+
+
+test('candidate DoorDash keys stay opaque and non-string keys are rejected', () => {
+  const key = 'gAAAAA.aB+/=%2F_%3D.MixedCase';
+  assert.equal(parseAppSession({ cookies: 'session=fresh', providerConfig: { ddAttKey: key } }, { ddAttKey: 'old' }).providerConfig.ddAttKey, key);
+  assert.throws(() => parseAppSession({ cookies: 'session=fresh', providerConfig: { ddAttKey: 123 } }, {}));
+});

@@ -79,3 +79,30 @@ test('Android modal handoff does not wait for the iOS-only dismissal event', () 
   handoff.didDismiss();
   assert.deepEqual(calls, ['close', 'open']);
 });
+
+test('review captures restored sessions and lets manual edits override captured values', () => {
+  const { createMarketplaceLoginDraft, buildMarketplaceLoginPayload } = require('../lib/marketplace-login');
+  const saved = { businessId: 12, storeId: 34, ddAttKey: 'saved-token' };
+  const draft = createMarketplaceLoginDraft('session=restored', saved, { ddAttKey: 'captured-token' });
+  assert.equal(draft.ddAttKey, 'captured-token');
+  draft.ddAttKey = 'manual.+/%2B=Token';
+  draft.cookies = 'session=manual';
+  const payload = buildMarketplaceLoginPayload('doordash', draft, saved);
+  assert.equal(payload.cookies, 'session=manual');
+  assert.equal(payload.providerConfig.ddAttKey, 'manual.+/%2B=Token');
+  assert.equal(saved.ddAttKey, 'saved-token');
+  const refreshed = createMarketplaceLoginDraft('session=new', saved, { ddAttKey: 'new-captured-token' });
+  assert.equal(refreshed.ddAttKey, 'new-captured-token');
+  assert.equal(refreshed.cookies, 'session=new');
+});
+
+test('review treats the saved DoorDash key as opaque and rejects incomplete candidates', () => {
+  const { createMarketplaceLoginDraft, buildMarketplaceLoginPayload } = require('../lib/marketplace-login');
+  const key = 'gAAAAA.aB+/=%2F_%3D.MixedCase';
+  const config = { businessId: 12, storeId: 34, ddAttKey: key };
+  const draft = createMarketplaceLoginDraft('session=restored', config, {});
+  assert.equal(buildMarketplaceLoginPayload('doordash', draft, config).providerConfig.ddAttKey, key);
+  assert.throws(() => buildMarketplaceLoginPayload('doordash', { ...draft, ddAttKey: '' }, config));
+  assert.throws(() => buildMarketplaceLoginPayload('doordash', { ...draft, cookies: '' }, config));
+  assert.throws(() => buildMarketplaceLoginPayload('doordash', { ...draft, storeId: 'invalid' }, config));
+});

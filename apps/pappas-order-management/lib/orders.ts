@@ -410,12 +410,13 @@ export async function getOpenMarketplaceOrdersForHistory(targetProvider?: Market
 
 export async function updateMarketplaceOrderStatus(
   orderId: string,
-  status: OrderStatus
+  status: OrderStatus,
+  financials: Partial<Pick<Order, 'marketplace_gross_sales' | 'marketplace_gross_payout'>> = {}
 ): Promise<{ data: Order | null; error: string | null }> {
   try {
     const { data, error } = await supabase
       .from('orders')
-      .update({ order_status: status })
+      .update({ ...financials, order_status: status })
       .eq('id', orderId)
       .select('*, order_items(*, order_item_addons(*))')
       .single();

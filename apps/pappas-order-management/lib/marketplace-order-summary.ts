@@ -47,3 +47,20 @@ export function getMarketplaceImportDiscountAmount(
 
   return 0;
 }
+
+
+/** Save actual or commission-derived DoorDash payout in the existing snapshot field. */
+export function getMarketplaceImportPayout(detail: {
+  provider: string;
+  netPayout: string;
+  totalAmount: number | null;
+  commissionAmount?: number | null;
+  commissionTaxAmount?: number | null;
+}): number | null {
+  const actual = parseMarketplaceMoney(detail.netPayout);
+  if (actual != null) return actual;
+  if (detail.provider !== 'doordash' || typeof detail.commissionAmount !== 'number'
+    || !Number.isFinite(detail.commissionAmount) || detail.totalAmount == null || !Number.isFinite(detail.totalAmount)) return null;
+  const tax = typeof detail.commissionTaxAmount === 'number' && Number.isFinite(detail.commissionTaxAmount) ? detail.commissionTaxAmount : 0;
+  return roundCurrency(detail.totalAmount - detail.commissionAmount - tax);
+}

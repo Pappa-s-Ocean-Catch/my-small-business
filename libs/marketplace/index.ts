@@ -9,3 +9,4 @@ export * from './src/doordash-adapter';
 export * from './src/active-client';
 export * from './src/client';
 export * from './src/session-validation';
+export * from './src/request-error';

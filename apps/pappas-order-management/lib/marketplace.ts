@@ -1,3 +1,4 @@
+import { MarketplaceRequestError, type MarketplaceDiagnostics } from '@my-small-business/marketplace';
 import { supabase } from './supabase';
 import { invalidateLocalMarketplaceSession } from './marketplace-local-session';
 import { getApiUrl } from '@/utils/orderUtils';
@@ -127,6 +128,9 @@ export type MarketplaceOrderDetail = {
   totalAmount: number | null;
   netPayout: string;
   marketplaceFeeRate: string | null;
+  commissionAmount?: number | null;
+  commissionTaxAmount?: number | null;
+  commissionRate?: number | null;
   fulfillmentType: string;
   deliveryJobCurrentState?: { type: string | null } | null;
   orderJobState: string | null;
@@ -292,9 +296,9 @@ export async function getMarketplaceOrderDetail(
     },
   });
 
-  const payload = await response.json().catch(() => null) as { success?: boolean; data?: MarketplaceOrderDetail; error?: string } | null;
+  const payload = await response.json().catch(() => null) as { success?: boolean; data?: MarketplaceOrderDetail; error?: string; upstreamStatus?: number | null; diagnostics?: MarketplaceDiagnostics } | null;
   if (!response.ok || !payload?.success || !payload.data) {
-    throw new Error(payload?.error || 'Failed to load marketplace order details');
+    throw new MarketplaceRequestError(payload?.error || 'Failed to load marketplace order details', payload?.upstreamStatus ?? null, payload?.diagnostics);
   }
 
   return payload.data;

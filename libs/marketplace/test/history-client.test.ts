@@ -199,3 +199,17 @@ test('sends the saved DoorDash ATT key for history and scheduled lists', async (
     assert.equal(new Headers(headers).get('dd-att-key'), 'saved-key');
   }
 });
+
+test('DoorDash live and history details both expose provider commission data', async () => {
+  const client = createMarketplaceProviderClient({
+    getSession: async () => ({ provider: 'doordash', cookies: 'fixture', providerConfig: { storeId: 34 }, updatedAt: null }),
+    transport: async () => new Response(JSON.stringify({ data: { orderId: 'DD-commission', preTaxTotal: { unitAmount: 3090 }, commission: { unitAmount: 927 }, commissionTax: { unitAmount: 0 }, commissionRate: 30, netPayout: { unitAmount: 2163 } } }), { status: 200 }),
+  });
+  for (const mode of ['live', 'history'] as const) {
+    const result = await client.getOrderDetail('doordash', 'delivery-commission', { mode });
+    assert.equal(result.commissionAmount, 9.27);
+    assert.equal(result.commissionTaxAmount, 0);
+    assert.equal(result.commissionRate, 30);
+    assert.equal(result.netPayout, 'A$21.63');
+  }
+});

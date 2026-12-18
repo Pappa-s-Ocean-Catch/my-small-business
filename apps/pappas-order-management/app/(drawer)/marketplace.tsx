@@ -1,3 +1,4 @@
+import { MarketplaceOrderError } from '@/components/MarketplaceOrderError';
 import { useMarketplaceAdmin } from '@/hooks/useMarketplaceAdmin';
 import { createLoginModalHandoff } from '@/lib/marketplace-login';
 import { MarketplaceLoginModal } from '@/components/MarketplaceLoginModal';
@@ -30,7 +31,7 @@ import {
   type MarketplaceHistoryDateRange,
   type MarketplaceOrderDetail,
   type MarketplaceHistoryOrder,
-  saveMarketplaceCookies,
+  syncMarketplaceLoginSession,
   type MarketplaceCredentialStatus,
   type MarketplaceProvider,
 } from '@/lib/marketplace';
@@ -159,6 +160,7 @@ export default function MarketplaceScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const initializedConnectionEditor = useRef<ProviderTab | null>(null);
   const editorLoginHandoff = useRef(createLoginModalHandoff(Platform.OS === 'ios')).current;
   const [loginProvider, setLoginProvider] = useState<ProviderTab | null>(null);
   const [loginConfig, setLoginConfig] = useState<Record<string, string | number | boolean | null>>({});
@@ -197,6 +199,9 @@ export default function MarketplaceScreen() {
   const [showHistoryStatusMenu, setShowHistoryStatusMenu] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<unknown>(null);
+  const detailRequestVersion = useRef(0);
+  const detailRequest = useRef<{ provider: MarketplaceProvider; workflowUuid: string; mode: 'history' | 'live' } | null>(null);
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<MarketplaceOrderDetail | null>(null);
   const setMarketplacePosDraft = useMarketplacePosDraftStore((state) => state.setDraft);
   const setMappingEdit = useMarketplacePosDraftStore((state) => state.setMappingEdit);
@@ -228,7 +233,9 @@ export default function MarketplaceScreen() {
   const isDoorDash = providerTab === 'doordash';
 
   useEffect(() => {
-    if (!showSettingsModal) return;
+    if (!showSettingsModal) { initializedConnectionEditor.current = null; return; }
+    if (initializedConnectionEditor.current === providerTab) return;
+    initializedConnectionEditor.current = providerTab;
     setCookieInput('');
     setBusinessIdInput(String(currentStatus.providerConfig.businessId ?? ''));
     setStoreIdInput(String(currentStatus.providerConfig.storeId ?? ''));
@@ -393,10 +400,10 @@ export default function MarketplaceScreen() {
         ? {
             businessId: businessIdInput.trim(),
             storeId: storeIdInput.trim(),
-            ddAttKey: ddAttKeyInput.trim(),
+            ddAttKey: ddAttKeyInput,
           }
         : {};
-      const status = await saveMarketplaceCookies(providerTab, {
+      const status = await syncMarketplaceLoginSession(providerTab, {
         cookies: nextCookies,
         providerConfig,
       });
@@ -457,17 +464,19 @@ export default function MarketplaceScreen() {
     workflowUuid: string,
     mode: 'history' | 'live' = 'history'
   ) => {
+    const version = ++detailRequestVersion.current;
+    detailRequest.current = { provider, workflowUuid, mode };
+    setDetailLoading(true);
+    setDetailError(null);
+    setSelectedOrderDetail(null);
+    setShowDetailModal(true);
     try {
-      setDetailLoading(true);
-      setSelectedOrderDetail(null);
-      setShowDetailModal(true);
       const detail = await getMarketplaceOrderDetail(provider, workflowUuid, { mode });
-      setSelectedOrderDetail(detail);
+      if (version === detailRequestVersion.current) setSelectedOrderDetail(detail);
     } catch (error) {
-      setShowDetailModal(false);
-      throw error;
+      if (version === detailRequestVersion.current) setDetailError(error);
     } finally {
-      setDetailLoading(false);
+      if (version === detailRequestVersion.current) setDetailLoading(false);
     }
   };
 
@@ -654,7 +663,7 @@ export default function MarketplaceScreen() {
             return <Panel key={provider} style={{ flex: 1, minWidth: 0, padding: 20 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><Text style={{ fontSize: 18, fontWeight: '700', color: t.color.text }}>{PROVIDER_LABELS[provider]}</Text><StatusBadge label={status.configured ? 'Configured' : 'Not configured'} tone={status.configured ? 'success' : 'warning'} /></View>
               <Text style={{ color: t.color.muted, fontSize: 14 }}>{status.configured ? `Updated ${formatStatusDate(status.updatedAt)}` : provider === 'uber_eats' ? 'Connect your store to load marketplace orders.' : 'Manage connection and synchronisation.'}</Text>
-              {canManageConnection ? <Button mode="outlined" contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => { setProviderTab(provider); setShowSettingsModal(true); }}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button> : <Text style={{ color: t.color.muted, fontSize: 14 }}>An admin manages this marketplace connection.</Text>}
+              {canManageConnection ? <Button mode="outlined" disabled={loading} contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => { if (loading) return; setProviderTab(provider); setShowSettingsModal(true); }}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button> : <Text style={{ color: t.color.muted, fontSize: 14 }}>An admin manages this marketplace connection.</Text>}
             </Panel>;
           })}
         </View>
@@ -942,7 +951,7 @@ export default function MarketplaceScreen() {
               </ScrollView>
         </EditorSheet>
 
-        <FullScreenModal visible={showDetailModal} title={`Order ${selectedOrderDetail?.orderId || 'Detail'}`} subtitle={selectedOrderDetail ? `${selectedOrderDetail.customerName} • ${formatOrderState(selectedOrderDetail.orderJobState)}` : 'Loading marketplace order details'} disabled={detailLoading} onClose={() => { if (detailLoading) return; setShowDetailModal(false); setSelectedOrderDetail(null); }} closeLabel="Close marketplace order details">
+        <FullScreenModal visible={showDetailModal} title={`Order ${selectedOrderDetail?.orderId || 'Detail'}`} subtitle={selectedOrderDetail ? `${selectedOrderDetail.customerName} • ${formatOrderState(selectedOrderDetail.orderJobState)}` : detailError ? 'Marketplace request failed' : 'Loading marketplace order details'} onClose={() => { ++detailRequestVersion.current; detailRequest.current = null; setDetailLoading(false); setDetailError(null); setShowDetailModal(false); setSelectedOrderDetail(null); }} closeLabel="Close marketplace order details">
               <Surface style={styles.detailTopBar} elevation={0}>
                 {selectedOrderDetail ? (
                   <View style={styles.detailHeaderBadges}>
@@ -1053,6 +1062,11 @@ export default function MarketplaceScreen() {
                     </Card.Content>
                   </Card>
                 </ScrollView>
+              ) : detailError ? (
+                <ScrollView><MarketplaceOrderError error={detailError} admin={canManageConnection} onRetry={() => {
+                  const request = detailRequest.current;
+                  if (request) void handleOpenOrderDetail(request.provider, request.workflowUuid, request.mode);
+                }} /></ScrollView>
               ) : (
                 <View style={styles.placeholderPanel}>
                   <Text style={styles.placeholderText}>{detailLoading ? 'Loading order details...' : 'No order selected.'}</Text>
@@ -1081,7 +1095,7 @@ export default function MarketplaceScreen() {
           <Button mode="contained" icon="login" disabled={saving || !canManageConnection} onPress={() => {
             if (!canManageConnection) return;
             setLoginConfig({ ...currentStatus.providerConfig, ...(isDoorDash ? {
-              businessId: businessIdInput.trim(), storeId: storeIdInput.trim(), ddAttKey: ddAttKeyInput.trim(),
+              businessId: businessIdInput.trim(), storeId: storeIdInput.trim(), ddAttKey: ddAttKeyInput,
             } : {}) });
             editorLoginHandoff.closeThenOpen(() => setShowSettingsModal(false), () => setLoginProvider(providerTab));
           }}>Log in and sync {providerLabel}</Button>
@@ -1114,6 +1128,12 @@ export default function MarketplaceScreen() {
               <FormField
                 mode="outlined"
                 label="DD ATT Key"
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                textContentType="none"
+                autoComplete="off"
+                smartInsertDelete={false}
                 value={ddAttKeyInput}
                 onChangeText={setDdAttKeyInput}
                 style={styles.cookieInput}
@@ -1125,6 +1145,12 @@ export default function MarketplaceScreen() {
           <FormField
             mode="outlined"
             label="Cookie header value"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            textContentType="none"
+            autoComplete="off"
+            smartInsertDelete={false}
             value={cookieInput}
             onChangeText={setCookieInput}
             multiline

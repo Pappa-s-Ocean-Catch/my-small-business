@@ -90,3 +90,41 @@ test('Uber detail normalizes absent, null and blank store instructions', () => {
     assert.equal(adaptUberDetail({ storeInstructions }, 'wf').storeInstructions, null);
   }
 });
+
+test('DoorDash detail reads commission snapshots and actual payout from either detail shape', () => {
+  for (const extra of [{ orderStatus: 1 }, { orderStatusDetails: { value: 'DELIVERED_ORDER' } }]) {
+    const detail = adaptDoorDashDetail({
+      ...extra, orderId: 'DD-commission',
+      preTaxTotal: { unitAmount: 3090, displayString: 'A$30.90' },
+      commission: { unitAmount: 927, displayString: 'A$9.27' },
+      commissionTax: { unitAmount: 0, displayString: 'A$0.00' },
+      commissionRate: 30,
+      netPayout: { unitAmount: 2163, displayString: 'A$21.63' },
+    }, 'delivery');
+    assert.equal(detail.commissionAmount, 9.27);
+    assert.equal(detail.commissionTaxAmount, 0);
+    assert.equal(detail.commissionRate, 30);
+    assert.equal(detail.totalAmount, 30.9);
+    assert.equal(detail.netPayout, 'A$21.63');
+  }
+});
+
+test('DoorDash commission preserves zero and absent commission keeps the legacy payout fallback', () => {
+  const zero = adaptDoorDashDetail({ commission: { unitAmount: 0 }, commissionRate: 0, orderTotal: { unitAmount: 1000 } }, 'zero');
+  assert.equal(zero.commissionAmount, 0);
+  assert.equal(zero.commissionRate, 0);
+  assert.equal(zero.netPayout, ''); // Reports derive the payout from the actual commission.
+  const legacy = adaptDoorDashDetail({ orderTotal: { unitAmount: 1000 } }, 'legacy');
+  assert.equal(legacy.commissionAmount, null);
+  assert.equal(legacy.netPayout, 'A$10.00');
+  const malformed = adaptDoorDashDetail({ commission: { unitAmount: NaN } }, 'invalid');
+  assert.equal(malformed.commissionAmount, null);
+});
+
+test('DoorDash blank or unavailable financial strings are missing data, not zero', () => {
+  for (const text of ['', ' ', 'N/A', 'Unavailable', '—']) {
+    const result = adaptDoorDashDetail({ orderTotal: { unitAmount: 1000 }, commission: { displayString: text }, netPayout: { displayString: text } }, 'missing');
+    assert.equal(result.commissionAmount, null);
+    assert.equal(result.netPayout, 'A$10.00');
+  }
+});

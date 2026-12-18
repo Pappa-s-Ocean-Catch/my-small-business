@@ -16,10 +16,11 @@ export function parseAppSession(body: unknown, existingConfig: ProviderConfig): 
   for (const name of ['businessId', 'storeId', 'ddAttKey']) {
     const value = incoming[name];
     if (value === undefined || value === null || value === '') continue;
+    if (name === 'ddAttKey' && typeof value !== 'string') throw new Error('Invalid DoorDash key');
     if ((typeof value !== 'string' && typeof value !== 'number')
       || String(value).length > 8192 || /[\r\n]/.test(String(value))) throw new Error('Invalid provider configuration');
     if (name !== 'ddAttKey' && (!Number.isSafeInteger(Number(value)) || Number(value) <= 0)) throw new Error('Invalid store configuration');
-    providerConfig[name] = typeof value === 'string' ? value.trim() : value;
+    providerConfig[name] = name === 'ddAttKey' ? value : typeof value === 'string' ? value.trim() : value;
   }
   return { cookies: input.cookies.trim(), providerConfig };
 }

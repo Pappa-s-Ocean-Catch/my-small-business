@@ -10,13 +10,13 @@ test('only an explicit admin role can change marketplace connections', () => {
   }
 });
 
-const state = { role: 'staff', authenticated: true, reads: 0, writes: 0, deletes: 0, validations: 0 };
+const state = { role: 'staff', authenticated: true, reads: 0, writes: 0, deletes: 0, validations: 0, validationFails: false };
 const originalLoad = (Module as any)._load;
 (Module as any)._load = (request: string, parent: any, isMain: boolean) => {
   if (parent?.filename.includes('/providers/[provider]/') && parent.filename.endsWith('/route.js')) {
     if (request === 'next/server') return { NextResponse: { json: (body: unknown, init: ResponseInit) => Response.json(body, init) } };
     if (request === '@/lib/marketplace-admin-access') return { getMarketplaceAdminAccessError };
-    if (request === '@my-small-business/marketplace') return { validateMarketplaceSession: async () => { state.validations++; } };
+    if (request === '@my-small-business/marketplace') return { validateMarketplaceSession: async () => { state.validations++; if (state.validationFails) throw new Error('Rejected session'); } };
     if (request === '@/lib/marketplace-app-session-sync') return require('./marketplace-app-session-sync');
     if (request === '@/lib/marketplace-credentials') return {
       authenticateMarketplaceRequest: async () => state.authenticated ? { profile: { id: 'user-1', role_slug: state.role } } : { error: 'Unauthorized', status: 401 },
@@ -50,11 +50,22 @@ test('admins retain connection sync, replacement and deletion access', async () 
   assert.equal((await syncRoute.POST(request(), context())).status, 200);
   assert.equal((await credentialRoute.POST(request(), context())).status, 200);
   assert.equal((await credentialRoute.DELETE(request('DELETE'), context())).status, 200);
-  assert.deepEqual([state.writes, state.deletes, state.validations], [2, 1, 1]);
+  assert.deepEqual([state.writes, state.deletes, state.validations], [2, 1, 2]);
 });
 test('anonymous sync is unauthorized while staff can still read connection status', async () => {
   state.authenticated = false;
   assert.equal((await syncRoute.POST(request(), context())).status, 401);
   state.authenticated = true; state.role = 'staff';
   assert.equal((await credentialRoute.GET(request('GET'), context())).status, 200);
+});
+
+
+test('manual connection edits cannot overwrite credentials when fetching fails', async () => {
+  state.role = 'admin'; state.authenticated = true; state.validationFails = true;
+  state.writes = 0;
+  try {
+    const response = await credentialRoute.POST(request(), context());
+    assert.equal(response.status, 422);
+    assert.equal(state.writes, 0);
+  } finally { state.validationFails = false; }
 });

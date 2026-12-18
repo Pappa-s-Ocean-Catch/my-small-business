@@ -57,3 +57,9 @@ In-app sync now uses the submitted session for active orders, this week’s hist
 ## Admin-only marketplace sign-in
 
 Connection controls and the login modal are gated by a fail-closed admin permission hook, refreshed on auth changes. The API checks the current authenticated profile role before session sync or credential POST/DELETE; staff connection status/order fetching remain available. Four API authorization tests and three app permission-hook tests pass, including direct staff API calls and account changes. API type check passes; app type check remains limited to the same unrelated existing errors.
+
+## Restored-session review and opaque key preservation
+
+Implemented browser > editable review > validate and sync, with explicit repeat capture and no automatic syncing. Reviewed edits stay frozen while portal requests continue. Manual connection POST now shares the same validated, admin-only sync handler. Exact cookie encryption / opaque DD key save-load-resave behavior is covered by a storage roundtrip test. Credential inputs disable keyboard transformation; settings initialize once per open and cannot open before saved status loads.
+
+Verification: 14 app login/permission/review tests, 6 API permission/roundtrip tests and 6 save-validation tests pass. App test TypeScript compilation and full API type check pass. Full app type check still reports only the existing unrelated receipt QR/caller ID errors. Independent review's early-open empty editor issue was addressed by disabling connection entry during status loading. Native portal login/session restoration, cookie extraction and keyboard layout still require device verification.

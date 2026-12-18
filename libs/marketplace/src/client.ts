@@ -1,3 +1,4 @@
+import { MarketplaceRequestError } from './request-error';
 import type { MarketplaceHistoryOptions, MarketplaceOrderDetail, MarketplaceProvider, MarketplaceProviderClient, MarketplaceSessionBundle, MarketplaceTransport } from './contracts';
 import { adaptDoorDashDetail, adaptDoorDashHistory } from './doordash-adapter';
 import { createDoorDashClient } from './doordash-client';
@@ -31,8 +32,8 @@ export function createMarketplaceProviderClient(input: { getSession: (provider: 
     },
     async getOrderDetail(provider, workflowUuid, options = {}): Promise<MarketplaceOrderDetail> {
       const session = await input.getSession(provider);
-      if (provider === 'uber_eats') { const result = await uber.getOrderDetail(session, workflowUuid, options.mode); if (!result.detail) throw new Error('Uber Eats order detail request failed'); return adaptUberDetail(result.detail as any, workflowUuid); }
-      const result = await doordash.getOrderDetail(session, workflowUuid, options.mode); if (!result.detail) throw new Error('DoorDash order detail request failed'); return adaptDoorDashDetail(result.detail as any, workflowUuid);
+      if (provider === 'uber_eats') { const result = await uber.getOrderDetail(session, workflowUuid, options.mode); if (!result.detail) throw new MarketplaceRequestError('Uber Eats order detail returned an invalid response', result.status, result.diagnostics); return adaptUberDetail(result.detail as any, workflowUuid); }
+      const result = await doordash.getOrderDetail(session, workflowUuid, options.mode); if (!result.detail) throw new MarketplaceRequestError('DoorDash order detail returned an invalid response', result.status, result.diagnostics); return adaptDoorDashDetail(result.detail as any, workflowUuid);
     },
   };
 }

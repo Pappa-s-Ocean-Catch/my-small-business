@@ -9,6 +9,7 @@ import type {
 import { formatKitchenSectionValue } from '../utils/orderUtils';
 import {
   getMarketplaceImportDiscountAmount,
+  getMarketplaceImportPayout,
   parseMarketplaceMoney,
 } from './marketplace-order-summary';
 import { getMarketplaceOrderStatus } from './marketplace-pos-import';
@@ -33,6 +34,9 @@ type MarketplaceOrderDetail = {
   marketplaceCustomerId?: string | null;
   totalAmount: number | null;
   netPayout: string;
+  commissionAmount?: number | null;
+  commissionTaxAmount?: number | null;
+  commissionRate?: number | null;
   subtotalAmount: number | null;
   discountAmount: number;
   deliveryJobCurrentState?: { type: string | null } | null;
@@ -73,7 +77,8 @@ type MarketplaceCategorySection = {
   section?: string | null;
 };
 
-type MarketplaceStatusUpdate = Pick<Order, 'order_status'>;
+type MarketplaceStatusUpdate = Pick<Order, 'order_status'> & Partial<Pick<Order,
+  'marketplace_gross_sales' | 'marketplace_gross_payout'>>;
 
 const TERMINAL_MARKETPLACE_ORDER_STATUSES: OrderStatus[] = [
   'completed',
@@ -682,7 +687,7 @@ export function createMarketplacePosOrderService(dependencies: MarketplacePosOrd
         externalOrderNumber,
         orderStatus: getMarketplaceDetailOrderStatus(detail),
         grossSales: detail.totalAmount,
-        grossPayout: parseMarketplaceMoney(detail.netPayout),
+        grossPayout: getMarketplaceImportPayout(detail),
       },
       unmatchedProducts,
       unmatchedOptions,
@@ -696,12 +701,19 @@ export function createMarketplacePosOrderService(dependencies: MarketplacePosOrd
     detail: MarketplaceOrderDetail
   ): Promise<{ order: Order | null; error: string | null }> => {
     const orderStatus = getMarketplaceDetailOrderStatus(detail);
-    if (!shouldReconcileMarketplaceOrderStatus(order.order_status, orderStatus)) {
-      return { order, error: null };
+    const reconcileStatus = shouldReconcileMarketplaceOrderStatus(order.order_status, orderStatus);
+    const update: MarketplaceStatusUpdate = { order_status: reconcileStatus ? orderStatus : order.order_status };
+    if (detail.provider === 'doordash' && typeof detail.commissionAmount === 'number' && Number.isFinite(detail.commissionAmount)) {
+      const snapshots = {
+        marketplace_gross_sales: detail.totalAmount,
+        marketplace_gross_payout: getMarketplaceImportPayout(detail),
+      };
+      for (const key of Object.keys(snapshots) as Array<keyof typeof snapshots>) {
+        const value = snapshots[key];
+        if (typeof value === 'number' && Number.isFinite(value) && order[key] !== value) update[key] = value;
+      }
     }
-    const update: MarketplaceStatusUpdate = {
-      order_status: orderStatus,
-    };
+    if (!reconcileStatus && Object.keys(update).length === 1) return { order, error: null };
     const result = await dependencies.updateMarketplaceOrder(order.id, update);
     return { order: result.data, error: result.error };
   };
@@ -888,7 +900,8 @@ const defaultDependencies: MarketplacePosOrderDependencies = {
   },
   updateMarketplaceOrder: async (orderId, update) => {
     const { updateMarketplaceOrderStatus } = require('./orders');
-    return updateMarketplaceOrderStatus(orderId, update.order_status);
+    const { order_status, ...financials } = update;
+    return updateMarketplaceOrderStatus(orderId, order_status, financials);
   },
   loadCatalog: async () => {
     const { posCatalog } = require('../providers/PosCatalogProvider');
