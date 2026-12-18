@@ -32,3 +32,13 @@ test('extracts only the Cookie header from a captured marketplace request', () =
   );
   assert.equal(getCookieHeaderFromRequestHeaders([{ name: 'authorization', value: 'Bearer token' }]), '');
 });
+
+test('pins the configured extension origin independently of the installation path', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { createHash } = await import('node:crypto');
+  const manifest = JSON.parse(await readFile(new URL('./manifest.json', import.meta.url), 'utf8'));
+  assert.equal(typeof manifest.key, 'string');
+  const hash = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32);
+  const id = [...hash].map((digit) => String.fromCharCode(97 + parseInt(digit, 16))).join('');
+  assert.equal(id, 'hhiigboejidhghecamnmfimbljijmikk');
+});

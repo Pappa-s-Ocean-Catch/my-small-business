@@ -7,6 +7,7 @@ import { formatPrinterError, isSimulatorPrinter, type SavedPrinter } from '@/lib
 import type { PrinterImageSource } from '@/lib/printer-image';
 import { buildSectionPrintJobs, getSectionPrintTickets, getSectionRoutingDebugLabel, resolvePrinterForSection, shouldSkipPrintForSection } from '@/lib/printer-routing';
 import { loadAppSettings, type AppSettings } from '@/lib/settings';
+import { autoOpenCashDrawerIfEligible } from '@/lib/cash-drawer-dispatch';
 import { formatSmartpayError, isSmartpayPaired, processSmartpayCardPayment } from '@/lib/smartpay';
 import { enqueuePreparedPrintJobs, waitForPrintJobs } from '@/lib/print-queue';
 import { supabase } from '@/lib/supabase';
@@ -147,6 +148,9 @@ export const useOrderActions = (
 
   const completeOrderWithPayment = async (order: Order, paymentMethodDetail: 'Card' | 'Cash') => {
     const result = await updateOrderStatus(order.id, 'completed', 'paid', paymentMethodDetail);
+    if (!result.error && paymentMethodDetail === 'Cash') {
+      void autoOpenCashDrawerIfEligible('paid', 'Cash', appSettings);
+    }
     await processUpdateResult(result);
   };
 
@@ -185,6 +189,9 @@ export const useOrderActions = (
       if (result.error) {
         Alert.alert('Error', result.error);
       } else {
+        if (newStatus === 'paid' && paymentMethodDetail?.trim().toLowerCase() === 'cash') {
+          void autoOpenCashDrawerIfEligible('paid', paymentMethodDetail, appSettings);
+        }
         await loadOrders();
         if (onOrderUpdated && result.data) {
           onOrderUpdated(result.data);

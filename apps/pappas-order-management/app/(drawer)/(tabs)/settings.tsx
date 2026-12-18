@@ -15,7 +15,7 @@ import { ScrollView, StyleSheet, View, Platform, TextInput as NativeTextInput } 
 import { Text, Chip } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { DEFAULT_APP_SETTINGS, type PrinterSectionAssignment } from '@/lib/settings';
+import { DEFAULT_APP_SETTINGS, type CashDrawerPin, type PrinterSectionAssignment } from '@/lib/settings';
 import { playNewOrderSound, SOUND_OPTIONS, type SoundId } from '@/lib/sounds';
 import { PRINT_SECTION_OPTIONS } from '@/utils/orderUtils';
 import { BRAND_COLORS } from '@/utils/brand';
@@ -28,6 +28,8 @@ import {
     createSimulatorSavedPrinter,
     createManualSavedPrinter,
     buildTcpPrinterTarget,
+    escposOpenCashDrawer,
+    formatPrinterError,
     getPrinterDriver,
     isSimulatorPrinter,
     isSamePhysicalPrinter,
@@ -53,7 +55,7 @@ function SettingsChoice({ selected, style, contentStyle, labelStyle, ...props }:
     return <Button {...props} mode="outlined" accessibilityState={{ ...props.accessibilityState, selected }} hitSlop={2} buttonColor={selected ? t.color.primaryTint : t.color.surface} textColor={selected ? t.color.primary : t.color.text} style={[{ height: 44, borderColor: selected ? '#80B9B5' : t.color.border }, style]} contentStyle={[contentStyle, { height: 44, minHeight: 44 }]} labelStyle={[{ fontSize: 14, marginHorizontal: 15, marginVertical: 9 }, labelStyle]} />;
 }
 
-type SettingsDialogKey = 'refresh' | 'sound' | 'uberSound' | 'doorDashSound' | 'printer' | 'savedPrinters' | 'liveOrders' | 'marketplace' | 'printDiagnostics' | 'journal' | 'storeInfo' | 'callerId' | 'routing' | 'receipts' | null;
+type SettingsDialogKey = 'refresh' | 'sound' | 'uberSound' | 'doorDashSound' | 'printer' | 'savedPrinters' | 'liveOrders' | 'marketplace' | 'printDiagnostics' | 'journal' | 'storeInfo' | 'callerId' | 'routing' | 'receipts' | 'cashDrawer' | null;
 
 const SETTINGS_MODAL_TITLES: Record<Exclude<SettingsDialogKey, null>, string> = {
     refresh: 'Refresh interval',
@@ -64,6 +66,7 @@ const SETTINGS_MODAL_TITLES: Record<Exclude<SettingsDialogKey, null>, string> = 
     savedPrinters: 'Kitchen printer',
     routing: 'Printer section routing',
     receipts: 'Receipt & print behaviour',
+    cashDrawer: 'Cash drawer',
     liveOrders: 'Live order cards',
     marketplace: 'Marketplace auto-sync',
     printDiagnostics: 'Print diagnostics',
@@ -125,6 +128,11 @@ export default function SettingsScreen() {
     const [instoreInstantTicketEnabledToTime, setInstoreInstantTicketEnabledToTime] = useState(DEFAULT_APP_SETTINGS.instoreInstantTicketEnabledToTime || '');
     const [instoreInstantTicketEnabled, setInstoreInstantTicketEnabled] = useState(DEFAULT_APP_SETTINGS.instoreInstantTicketEnabled);
     const [instoreInstantTicketPrinterTarget, setInstoreInstantTicketPrinterTarget] = useState<string | null>(DEFAULT_APP_SETTINGS.instoreInstantTicketPrinterTarget);
+    const [cashDrawerEnabled, setCashDrawerEnabled] = useState<boolean>(DEFAULT_APP_SETTINGS.cashDrawerEnabled);
+    const [cashDrawerAutoOpenOnCash, setCashDrawerAutoOpenOnCash] = useState<boolean>(DEFAULT_APP_SETTINGS.cashDrawerAutoOpenOnCash);
+    const [cashDrawerPrinterTarget, setCashDrawerPrinterTarget] = useState<string | null>(DEFAULT_APP_SETTINGS.cashDrawerPrinterTarget);
+    const [cashDrawerPin, setCashDrawerPin] = useState<CashDrawerPin>(DEFAULT_APP_SETTINGS.cashDrawerPin);
+    const [testingCashDrawer, setTestingCashDrawer] = useState(false);
     const [printerSaved, setPrinterSaved] = useState<SavedPrinter[]>(DEFAULT_APP_SETTINGS.printerSaved);
     const [printerSelectedTarget, setPrinterSelectedTarget] = useState<string | null>(DEFAULT_APP_SETTINGS.printerSelectedTarget);
     const [printerSectionAssignments, setPrinterSectionAssignments] = useState<PrinterSectionAssignment[]>(
@@ -194,6 +202,10 @@ export default function SettingsScreen() {
         setInstoreInstantTicketEnabledToTime(currentSettings.instoreInstantTicketEnabledToTime || '');
         setInstoreInstantTicketEnabled(currentSettings.instoreInstantTicketEnabled);
         setInstoreInstantTicketPrinterTarget(currentSettings.instoreInstantTicketPrinterTarget);
+        setCashDrawerEnabled(currentSettings.cashDrawerEnabled);
+        setCashDrawerAutoOpenOnCash(currentSettings.cashDrawerAutoOpenOnCash);
+        setCashDrawerPrinterTarget(currentSettings.cashDrawerPrinterTarget);
+        setCashDrawerPin(currentSettings.cashDrawerPin);
         setPrinterSaved(currentSettings.printerSaved);
         setPrinterSelectedTarget(currentSettings.printerSelectedTarget);
         setPrinterSectionAssignments(currentSettings.printerSectionAssignments);
@@ -204,7 +216,7 @@ export default function SettingsScreen() {
         setPrinterHighQuality(currentSettings.printerHighQuality);
     }, [currentSettings]);
 
-    const printerPage = activeDialog !== null && ['printer', 'savedPrinters', 'routing', 'receipts', 'journal'].includes(activeDialog);
+    const printerPage = activeDialog !== null && ['printer', 'savedPrinters', 'routing', 'receipts', 'cashDrawer', 'journal'].includes(activeDialog);
     const editorOpen = activeDialog !== null;
     const restoreEditorDraft = useRef<(() => void) | null>(null);
     useEffect(() => {
@@ -251,6 +263,10 @@ export default function SettingsScreen() {
             setInstoreInstantTicketEnabledToTime(instoreInstantTicketEnabledToTime);
             setInstoreInstantTicketEnabled(instoreInstantTicketEnabled);
             setInstoreInstantTicketPrinterTarget(instoreInstantTicketPrinterTarget);
+            setCashDrawerEnabled(cashDrawerEnabled);
+            setCashDrawerAutoOpenOnCash(cashDrawerAutoOpenOnCash);
+            setCashDrawerPrinterTarget(cashDrawerPrinterTarget);
+            setCashDrawerPin(cashDrawerPin);
             setPrinterSaved(printerSaved);
             setPrinterSelectedTarget(printerSelectedTarget);
             setPrinterSectionAssignments(printerSectionAssignments);
@@ -337,6 +353,13 @@ export default function SettingsScreen() {
         [printerSaved]
     );
     const hasInstantTicketPrinterCapability = printerEnabled && savedPhysicalPrinters.length > 0;
+    const selectedCashDrawerPrinter = useMemo(
+        () => savedPhysicalPrinters.find((printer) => printer.target === cashDrawerPrinterTarget) || null,
+        [savedPhysicalPrinters, cashDrawerPrinterTarget]
+    );
+    const cashDrawerSummary = !cashDrawerEnabled
+        ? 'Disabled'
+        : `${selectedCashDrawerPrinter?.deviceName ?? 'No device selected'}${cashDrawerAutoOpenOnCash ? ' • Auto on Cash' : ' • Manual only'}`;
     const recentJournalLabel = journalEntries.length === 0
         ? 'No logs yet'
         : `${journalEntries.length} recent entr${journalEntries.length === 1 ? 'y' : 'ies'}`;
@@ -491,6 +514,7 @@ export default function SettingsScreen() {
         setPrinterSaved((prev) => prev.filter((printer) => printer.target !== target));
         setPrinterSelectedTarget((current) => (current === target ? null : current));
         setInstoreInstantTicketPrinterTarget((current) => (current === target ? null : current));
+        setCashDrawerPrinterTarget((current) => (current === target ? null : current));
         setPrinterSectionAssignments((prev) => prev.map((assignment) => (
             assignment.printerTarget === target
                 ? { ...assignment, printerTarget: null }
@@ -862,6 +886,10 @@ export default function SettingsScreen() {
                 instoreInstantTicketEnabledToTime: ticketToTime,
                 instoreInstantTicketEnabled,
                 instoreInstantTicketPrinterTarget,
+                cashDrawerEnabled,
+                cashDrawerAutoOpenOnCash,
+                cashDrawerPrinterTarget,
+                cashDrawerPin,
                 printerSelectedTarget,
                 printerSaved,
                 printerSectionAssignments: normalizedAssignments,
@@ -1049,6 +1077,7 @@ export default function SettingsScreen() {
                     />
                     <SettingsActionTile title="Section routing" description="Fried, grilled and till" icon="source-branch" onPress={() => setActiveDialog('routing')} />
                     <SettingsActionTile title="Receipt options" description="Automatic printing and receipts" icon="receipt-text-outline" onPress={() => setActiveDialog('receipts')} />
+                    <SettingsActionTile title="Cash drawer" description={cashDrawerSummary} icon="cash-register" onPress={() => setActiveDialog('cashDrawer')} />
                     <SettingsActionTile
                         title="Print diagnostics"
                         description={printerDebugFooter ? 'Diagnostic footer enabled' : 'Diagnostic footer disabled'}
@@ -1095,7 +1124,7 @@ export default function SettingsScreen() {
 
                 <SettingsEditor pending={saving} visible={editorOpen} page={printerPage} wide title={activeDialog ? SETTINGS_MODAL_TITLES[activeDialog] : 'Settings'} onCancel={cancelEditor} onDone={activeDialog === 'storeInfo' ? () => void saveSharedStoreInfo() : () => setActiveDialog(null)} primaryLabel={activeDialog === 'storeInfo' ? 'Save store information' : 'Done'} primaryDisabled={activeDialog === 'storeInfo' && !storeInfo.shopName.trim()}>
                     {printerPage && <ChoiceTabs value={activeDialog || 'printer'} onValueChange={(value) => setActiveDialog(value as SettingsDialogKey)} buttons={[
-                        { value: 'printer', label: 'Connections' }, { value: 'savedPrinters', label: 'Saved printers' }, { value: 'routing', label: 'Section routing' }, { value: 'receipts', label: 'Receipt options' }, ...(JOURNAL_LOGS_ENABLED ? [{ value: 'journal', label: 'Journal' }] : []),
+                        { value: 'printer', label: 'Connections' }, { value: 'savedPrinters', label: 'Saved printers' }, { value: 'routing', label: 'Section routing' }, { value: 'receipts', label: 'Receipt options' }, { value: 'cashDrawer', label: 'Cash drawer' }, ...(JOURNAL_LOGS_ENABLED ? [{ value: 'journal', label: 'Journal' }] : []),
                     ]} />}
                     <View style={{ gap: 16, paddingTop: printerPage ? 20 : 0 }}>
                             {activeDialog === 'refresh' && (
@@ -1695,6 +1724,136 @@ export default function SettingsScreen() {
                                         ) : null}
                                     </View>)}
                                 </>
+                            )}
+
+                            {activeDialog === 'cashDrawer' && (
+                                <View style={{ gap: 14 }}>
+                                    <View style={styles.switchRow}>
+                                        <Text style={styles.label}>Enable cash drawer</Text>
+                                        <Switch
+                                            value={cashDrawerEnabled}
+                                            onValueChange={(next) => {
+                                                setCashDrawerEnabled(next);
+                                                if (next && !cashDrawerPrinterTarget && savedPhysicalPrinters.length > 0) {
+                                                    setCashDrawerPrinterTarget(savedPhysicalPrinters[0].target);
+                                                }
+                                            }}
+                                        />
+                                    </View>
+                                    <Text style={styles.helper}>
+                                        Supports both Sunmi built-in RJ11 cash drawer ports and RJ11 cash boxes plugged into a receipt printer (DK port). Make sure the physical key on the cash box is in the vertical/unlocked position.
+                                    </Text>
+
+                                    <View style={styles.separator} />
+
+                                    <Text style={styles.label}>Cash drawer connection</Text>
+                                    <View style={styles.buttonGroup}>
+                                        {savedPhysicalPrinters.map((printer) => (
+                                            <SettingsChoice
+                                                key={printer.target}
+                                                selected={cashDrawerPrinterTarget === printer.target}
+                                                onPress={() => {
+                                                    setCashDrawerPrinterTarget(printer.target);
+                                                    if (!cashDrawerEnabled) setCashDrawerEnabled(true);
+                                                }}
+                                                style={styles.flexButton}
+                                            >
+                                                {printer.driver === 'sunmi'
+                                                    ? `${printer.deviceName} (Sunmi RJ11)`
+                                                    : `${printer.deviceName} (Printer RJ11)`}
+                                            </SettingsChoice>
+                                        ))}
+                                    </View>
+                                    {Platform.OS === 'android' && !savedPhysicalPrinters.some((printer) => printer.driver === 'sunmi') ? (
+                                        <Button
+                                            mode="outlined"
+                                            icon="plus"
+                                            style={{ alignSelf: 'flex-start' }}
+                                            onPress={() => {
+                                                const sunmi = createSunmiSavedPrinter();
+                                                setPrinterSaved((prev) => [sunmi, ...prev]);
+                                                setCashDrawerPrinterTarget(sunmi.target);
+                                                setCashDrawerEnabled(true);
+                                            }}
+                                        >
+                                            Add Sunmi built-in terminal
+                                        </Button>
+                                    ) : null}
+                                    {savedPhysicalPrinters.length === 0 ? (
+                                        <Text style={styles.helper}>
+                                            No physical printers saved yet. Add your Sunmi terminal or LAN/Bluetooth receipt printer under Connections first.
+                                        </Text>
+                                    ) : null}
+
+                                    <View style={styles.separator} />
+
+                                    <Text style={styles.label}>RJ11 pulse pin</Text>
+                                    <View style={styles.buttonGroup}>
+                                        <SettingsChoice
+                                            selected={cashDrawerPin === 'pin2'}
+                                            onPress={() => setCashDrawerPin('pin2')}
+                                            style={styles.flexButton}
+                                        >
+                                            Pin 2 (Standard)
+                                        </SettingsChoice>
+                                        <SettingsChoice
+                                            selected={cashDrawerPin === 'pin5'}
+                                            onPress={() => setCashDrawerPin('pin5')}
+                                            style={styles.flexButton}
+                                        >
+                                            Pin 5
+                                        </SettingsChoice>
+                                        <SettingsChoice
+                                            selected={cashDrawerPin === 'both'}
+                                            onPress={() => setCashDrawerPin('both')}
+                                            style={styles.flexButton}
+                                        >
+                                            Both pins
+                                        </SettingsChoice>
+                                    </View>
+                                    <Text style={styles.helper}>
+                                        Most RJ11 cash boxes use Pin 2. If your printer clicks or doesn’t open the drawer on Pin 2, try Pin 5 or Both pins. Sunmi terminals automatically trigger their dedicated cash drawer port.
+                                    </Text>
+
+                                    <View style={styles.separator} />
+
+                                    <View style={styles.switchRow}>
+                                        <Text style={styles.label}>Auto-open on Cash payment</Text>
+                                        <Switch
+                                            value={cashDrawerAutoOpenOnCash}
+                                            onValueChange={setCashDrawerAutoOpenOnCash}
+                                            disabled={!cashDrawerEnabled}
+                                        />
+                                    </View>
+                                    <Text style={styles.helper}>
+                                        Automatically opens the drawer when completing a Cash sale on POS or marking an order paid by Cash.
+                                    </Text>
+
+                                    <Button
+                                        mode="contained-tonal"
+                                        icon="cash-register"
+                                        loading={testingCashDrawer}
+                                        disabled={testingCashDrawer || !selectedCashDrawerPrinter}
+                                        style={styles.previewButton}
+                                        onPress={async () => {
+                                            if (!selectedCashDrawerPrinter) return;
+                                            setTestingCashDrawer(true);
+                                            try {
+                                                await escposOpenCashDrawer(selectedCashDrawerPrinter, cashDrawerPin);
+                                                Alert.alert(
+                                                    'Signal sent',
+                                                    `Sent cash drawer open pulse to ${selectedCashDrawerPrinter.deviceName}.`
+                                                );
+                                            } catch (error) {
+                                                Alert.alert('Cash drawer failed', formatPrinterError(error));
+                                            } finally {
+                                                setTestingCashDrawer(false);
+                                            }
+                                        }}
+                                    >
+                                        Test Open Cash Drawer
+                                    </Button>
+                                </View>
                             )}
 
                             {activeDialog === 'journal' && JOURNAL_LOGS_ENABLED && (

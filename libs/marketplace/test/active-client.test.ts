@@ -39,10 +39,10 @@ test('logs a safe Uber active response summary without provider session data', a
   assert.deepEqual(logs, [['[marketplace]', { provider: 'uber_eats', operation: 'active', status: 200, providerRows: 0, rows: 0 }]]);
 });
 
-test('does not send a stale DoorDash ATT key with an active-order list request', async () => {
+test('sends the saved DoorDash ATT key with an active-order list request', async () => {
   let headers: HeadersInit | undefined;
   const client = createMarketplaceActiveClient({
-    getSession: async () => ({ provider: 'doordash', cookies: 'fixture', providerConfig: { businessId: 12, storeId: 34, ddAttKey: 'stale-key' }, updatedAt: null }),
+    getSession: async () => ({ provider: 'doordash', cookies: 'fixture', providerConfig: { businessId: 12, storeId: 34, ddAttKey: 'saved-key' }, updatedAt: null }),
     fetch: async (_url, init) => {
       headers = init.headers;
       return new Response(JSON.stringify({ orders: [] }), { status: 200 });
@@ -50,7 +50,7 @@ test('does not send a stale DoorDash ATT key with an active-order list request',
   });
 
   await client.getActiveOrders('doordash');
-  assert.equal((headers as Record<string, string>)['dd-att-key'], undefined);
+  assert.equal((headers as Record<string, string>)['dd-att-key'], 'saved-key');
 });
 
 test('reports a bounded, safe provider rejection category for a non-JSON Uber response', async () => {

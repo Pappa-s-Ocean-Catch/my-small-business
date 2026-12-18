@@ -24,11 +24,11 @@ export function FullScreenModalHeader({ title, subtitle, onClose, closeLabel = '
     <IconButton icon={closeIcon} accessibilityLabel={closeLabel} iconColor="#f8fafc" disabled={disabled} onPress={onClose} style={s.close} />
   </View>;
 }
-export function FullScreenModal({ visible, children, footer, ...header }: HeaderProps & { visible: boolean; children: React.ReactNode; footer?: React.ReactNode }) {
+export function FullScreenModal({ visible, children, footer, onDismissed, ...header }: HeaderProps & { visible: boolean; children: React.ReactNode; footer?: React.ReactNode; onDismissed?: () => void }) {
   const insets = useSafeAreaInsets();
   const panel = useRef<View>(null);
   useModalFocus(panel, visible, header.onClose);
-  return <AppModal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="slide" onRequestClose={header.onClose}>
+  return <AppModal visible={visible} transparent={false} presentationStyle="fullScreen" animationType="slide" onRequestClose={header.onClose} onDismiss={onDismissed}>
     <View ref={panel} accessibilityViewIsModal style={[s.screen, { paddingBottom: insets.bottom }]}>
       <FullScreenModalHeader {...header} />
       {children}

@@ -33,6 +33,9 @@ import {
 } from '../lib/pos-layouts';
 import { formatKitchenSectionValue, getOrderNotes, getOrderOptions, isScheduledPreOrder } from '../utils/orderUtils';
 import { formatSmartpayError, isSmartpayPaired, processSmartpayCardPayment } from '../lib/smartpay';
+import { resolveCashDrawerPrinter } from '../lib/cash-drawer';
+import { autoOpenCashDrawerIfEligible, openConfiguredCashDrawer } from '../lib/cash-drawer-dispatch';
+import { formatPrinterError } from '../lib/escpos-printer';
 import {
   getEditedOrderPaymentAction,
   type EditedOrderPaymentChoice,
@@ -337,6 +340,23 @@ export default function PosScreen() {
   const [smartpayApprovedOrderId, setSmartpayApprovedOrderId] = useState<string | null>(null);
   const [smartpayPaired, setSmartpayPaired] = useState(false);
   const [cashTenderMode, setCashTenderMode] = useState<CashTenderMode | null>(null);
+  const [openingCashDrawer, setOpeningCashDrawer] = useState(false);
+  const configuredCashDrawerPrinter = useMemo(
+    () => (appSettings ? resolveCashDrawerPrinter(appSettings) : null),
+    [appSettings]
+  );
+
+  const handleManualOpenCashDrawer = useCallback(async () => {
+    if (openingCashDrawer) return;
+    setOpeningCashDrawer(true);
+    try {
+      await openConfiguredCashDrawer(appSettings);
+    } catch (error) {
+      Alert.alert('Cash drawer', formatPrinterError(error));
+    } finally {
+      setOpeningCashDrawer(false);
+    }
+  }, [openingCashDrawer, appSettings]);
   const cashTenderConfirmedRef = useRef(false);
   const [isPreOrder, setIsPreOrder] = useState(false);
   const [scheduledPickupAt, setScheduledPickupAt] = useState<Date>(defaultPickupTime);
@@ -1827,6 +1847,9 @@ export default function PosScreen() {
       if (failures.length) Alert.alert('Order saved', `Some post-save updates failed: ${failures.join('; ')}`);
     }
     invalidateTopSellers();
+    if (paymentStatus === 'paid' && paymentMethodDetail === 'Cash') {
+      void autoOpenCashDrawerIfEligible(paymentStatus, paymentMethodDetail, appSettings);
+    }
     if (isEditingExistingOrder) {
       await queryClient.refetchQueries({ queryKey: LIVE_ORDERS_QUERY_KEY });
     }
@@ -2069,6 +2092,9 @@ export default function PosScreen() {
         };
 
         cashTenderConfirmedRef.current = false;
+        if (pendingPaymentPlan.detail === 'Cash') {
+          void autoOpenCashDrawerIfEligible('paid', 'Cash', appSettings);
+        }
         await applyRewardPointsForSavedOrder(
           completedOrder.id,
           completedOrder.user_id,
@@ -2171,6 +2197,10 @@ export default function PosScreen() {
     if (result.error || !result.data?.id) {
       Alert.alert('Instore Order', result.error || 'Failed to create in-store order.');
       return;
+    }
+
+    if (paymentStatus === 'paid' && paymentMethodDetail === 'Cash') {
+      void autoOpenCashDrawerIfEligible(paymentStatus, paymentMethodDetail, appSettings);
     }
 
     const postSave = runPosPostSaveMutations({
@@ -2648,11 +2678,30 @@ export default function PosScreen() {
         }
         actions={<>
           {smartpayProcessing && smartpayDialogMinimized && <Appbar.Action icon="credit-card-wireless-outline" onPress={() => setSmartpayDialogMinimized(false)} accessibilityLabel="Resume SmartPay payment" />}
+          {configuredCashDrawerPrinter && (
+            <HeaderIconButton
+              icon="cash-register"
+              accessibilityLabel="Open cash drawer"
+              disabled={openingCashDrawer}
+              onPress={() => void handleManualOpenCashDrawer()}
+            />
+          )}
           <HeaderIconButton icon="magnify" accessibilityLabel="Search menu" onPress={openSearch} />
           {width >= 600 && <CallerIdAppbarAction />}
           <Menu visible={toolsVisible} onDismiss={() => setToolsVisible(false)} anchor={<HeaderIconButton icon="dots-horizontal" accessibilityLabel="Order tools" onPress={() => setToolsVisible(true)} />}>
             {width < 600 && <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 }}><Text style={{ flex: 1, color: tokens.color.muted }}>Caller ID status</Text><CallerIdAppbarAction /></View>}
             <Menu.Item title="New order" leadingIcon="plus" onPress={() => { setToolsVisible(false); if (cartItems.length) handleClearCart(); else if (selectedProduct) cancelEditor(); else backToGroups(); }} />
+            {configuredCashDrawerPrinter && (
+              <Menu.Item
+                title="Open cash drawer"
+                leadingIcon="cash-register"
+                disabled={openingCashDrawer}
+                onPress={() => {
+                  setToolsVisible(false);
+                  void handleManualOpenCashDrawer();
+                }}
+              />
+            )}
             <Menu.Item title="Current order · Full item details" leadingIcon="cart-outline" onPress={() => { setToolsVisible(false); setPhoneViewTab('cart'); }} />
             <Menu.Item title="Search all products" leadingIcon="magnify" onPress={() => { setToolsVisible(false); openSearch(); }} />
             <Menu.Item title="Refresh POS catalogue" leadingIcon="refresh" disabled={catalogStatus === 'refreshing'} onPress={() => { setToolsVisible(false); void refreshCatalog('manual'); }} />

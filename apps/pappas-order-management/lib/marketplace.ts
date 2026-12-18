@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { invalidateLocalMarketplaceSession } from './marketplace-local-session';
 import { getApiUrl } from '@/utils/orderUtils';
 import { loadAppSettings } from './settings';
 import { getLocalMarketplaceActiveOrders } from './marketplace-local-active';
@@ -145,9 +146,9 @@ async function getAccessToken() {
   return session.access_token;
 }
 
-async function fetchMarketplaceCredentials<T>(provider: MarketplaceProvider, init?: RequestInit): Promise<T> {
+async function fetchMarketplaceCredentials<T>(provider: MarketplaceProvider, init?: RequestInit, endpoint = 'credentials'): Promise<T> {
   const token = await getAccessToken();
-  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/credentials`), {
+  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/${endpoint}`), {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -177,6 +178,15 @@ export async function saveMarketplaceCookies(provider: MarketplaceProvider, payl
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export async function syncMarketplaceLoginSession(provider: MarketplaceProvider, payload: MarketplaceCredentialSavePayload) {
+  const status = await fetchMarketplaceCredentials<MarketplaceCredentialStatus>(provider, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }, 'session-sync');
+  invalidateLocalMarketplaceSession(provider);
+  return status;
 }
 
 export async function deleteMarketplaceCookies(provider: MarketplaceProvider) {

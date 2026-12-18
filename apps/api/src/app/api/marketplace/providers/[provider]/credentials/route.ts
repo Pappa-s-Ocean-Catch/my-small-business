@@ -1,3 +1,4 @@
+import { getMarketplaceAdminAccessError } from '@/lib/marketplace-admin-access';
 import { NextResponse } from 'next/server';
 import {
   authenticateMarketplaceRequest,
@@ -41,6 +42,9 @@ export async function POST(request: Request, context: RouteContext) {
       return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     }
 
+    const forbidden = getMarketplaceAdminAccessError(auth.profile.role_slug);
+    if (forbidden) return NextResponse.json({ success: false, error: forbidden.error }, { status: forbidden.status });
+
     const { provider: rawProvider } = await context.params;
     const provider = parseMarketplaceProvider(rawProvider);
     if (!provider) {
@@ -78,6 +82,9 @@ export async function DELETE(request: Request, context: RouteContext) {
     if ('error' in auth) {
       return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     }
+
+    const forbidden = getMarketplaceAdminAccessError(auth.profile.role_slug);
+    if (forbidden) return NextResponse.json({ success: false, error: forbidden.error }, { status: forbidden.status });
 
     const { provider: rawProvider } = await context.params;
     const provider = parseMarketplaceProvider(rawProvider);

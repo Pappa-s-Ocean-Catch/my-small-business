@@ -12,6 +12,10 @@ module.exports = {
     owner: 'pappas-ocean-catch',
 
     "extra": {
+      doorDashCookieOverride: process.env.NODE_ENV !== 'production'
+        ? (process.env.EXPOR_PUBLIC_OVERRIDE_DD_COOKIE || process.env.EXPO_PUBLIC_OVERRIDE_DD_COOKIE || '')
+        : '',
+
       "eas": {
         "projectId": "028aa6b2-4b91-4805-9668-cf67bd4ec0e6"
       }

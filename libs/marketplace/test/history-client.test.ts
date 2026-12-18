@@ -137,3 +137,65 @@ for (const mode of ['live', 'history'] as const) {
     assert.equal((detail.items as Array<{ specialInstructions: string }>)[0].specialInstructions, 'Cut in half');
   });
 }
+
+test('logs readable DoorDash HTTP rejection diagnostics without session or response secrets', async () => {
+  const logs: unknown[][] = [];
+  const originalWarn = console.warn;
+  const client = createMarketplaceProviderClient({
+    getSession: async () => ({ provider: 'doordash', cookies: 'secret-cookie', providerConfig: { businessId: 12, storeId: 34, ddAttKey: 'secret-key' }, updatedAt: null }),
+    transport: async () => new Response('<html>Cloudflare secret-response</html>', {
+      status: 403,
+      headers: { 'content-type': 'text/html', 'cf-ray': 'ray-123', 'x-request-id': 'request-123' },
+    }),
+  });
+  console.warn = (...args: unknown[]) => { logs.push(args); };
+  try {
+    await assert.rejects(client.getHistory('doordash', { dateRange: 'TODAY' }), /403; response=html-cloudflare/);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(logs[0][0], '[marketplace-doordash] Request rejected');
+  const diagnostic = JSON.parse(String(logs[0][1]));
+  assert.equal(diagnostic.operation, 'history');
+  assert.equal(diagnostic.status, 403);
+  assert.equal(diagnostic.cloudflareRay, 'ray-123');
+  assert.equal(diagnostic.requestId, 'request-123');
+  assert.doesNotMatch(JSON.stringify(logs), /secret-cookie|secret-key|secret-response/);
+});
+
+test('logs DoorDash transport failures and preserves the original error', async () => {
+  const logs: unknown[][] = [];
+  const originalWarn = console.warn;
+  const failure = new TypeError('Network request failed');
+  const client = createMarketplaceProviderClient({
+    getSession: async () => ({ provider: 'doordash', cookies: 'secret-cookie', providerConfig: { businessId: 12, storeId: 34 }, updatedAt: null }),
+    transport: async () => { throw failure; },
+  });
+  console.warn = (...args: unknown[]) => { logs.push(args); };
+  try {
+    await assert.rejects(client.getActiveOrders('doordash'), (error) => error === failure);
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(logs[0][0], '[marketplace-doordash] Request transport failed');
+  assert.equal(JSON.parse(String(logs[0][1])).errorName, 'TypeError');
+  assert.doesNotMatch(JSON.stringify(logs), /secret-cookie/);
+});
+
+
+test('sends the saved DoorDash ATT key for history and scheduled lists', async () => {
+  const requests: HeadersInit[] = [];
+  const client = createMarketplaceProviderClient({
+    getSession: async () => ({ provider: 'doordash', cookies: 'fixture', providerConfig: { businessId: 12, storeId: 34, ddAttKey: 'saved-key' }, updatedAt: null }),
+    transport: async ({ init }) => {
+      requests.push(init.headers!);
+      return new Response(JSON.stringify({ orders: [] }), { status: 200 });
+    },
+  });
+  await client.getHistory('doordash', { dateRange: 'TODAY' });
+  await client.getHistory('doordash', { dateRange: 'TODAY', mode: 'scheduled' });
+  assert.equal(requests.length, 2);
+  for (const headers of requests) {
+    assert.equal(new Headers(headers).get('dd-att-key'), 'saved-key');
+  }
+});

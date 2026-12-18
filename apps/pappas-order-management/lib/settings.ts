@@ -21,6 +21,12 @@ import {
 import { normalizeDiagnosticSettings } from './settings-diagnostics';
 import { normalizeInstoreCustomerReceiptSettings } from './instore-customer-receipt';
 import { normalizeInstoreInstantTicketSettings } from './instore-instant-ticket';
+import {
+    DEFAULT_CASH_DRAWER_SETTINGS,
+    normalizeCashDrawerSettings,
+    type CashDrawerPin,
+    type CashDrawerSettings,
+} from './cash-drawer';
 import { normalizePrinterReceiptMode, type PrinterReceiptMode } from './receipt-print-mode';
 
 function isSavedPrinter(value: unknown): value is SavedPrinter {
@@ -131,8 +137,9 @@ function normalizePrinterSectionAssignments(
 }
 
 export type { MarketplaceFetchMode } from './marketplace-auto-sync-settings';
+export type { CashDrawerPin, CashDrawerSettings } from './cash-drawer';
 
-export type AppSettings = MarketplaceAutoSyncSettings & MarketplaceSoundSettings & {
+export type AppSettings = MarketplaceAutoSyncSettings & MarketplaceSoundSettings & CashDrawerSettings & {
     /** Optional label displayed on printed diagnostic information for this device. */
     registerName: string;
     refreshIntervalSec: number;
@@ -244,6 +251,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     instoreInstantTicketEnabledToTime: null,
     instoreInstantTicketEnabled: false,
     instoreInstantTicketPrinterTarget: null,
+    ...DEFAULT_CASH_DRAWER_SETTINGS,
 
     printerSelectedTarget: null,
     printerSaved: [],
@@ -346,6 +354,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
             : DEFAULT_APP_SETTINGS.instoreOrderAutoPrintEnabled;
         const instoreCustomerReceiptSettings = normalizeInstoreCustomerReceiptSettings(parsed);
         const instoreInstantTicketSettings = normalizeInstoreInstantTicketSettings(parsed);
+        const cashDrawerSettings = normalizeCashDrawerSettings(parsed);
 
         const printerSelectedTarget = typeof (parsed as any)?.printerSelectedTarget === 'string'
             ? (parsed as any).printerSelectedTarget
@@ -416,6 +425,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
             instoreOrderAutoPrintEnabled,
             ...instoreCustomerReceiptSettings,
             ...instoreInstantTicketSettings,
+            ...cashDrawerSettings,
 
             printerSelectedTarget,
             printerSaved,
@@ -442,6 +452,7 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
     const diagnosticSettings = normalizeDiagnosticSettings(settings);
     const instoreCustomerReceiptSettings = normalizeInstoreCustomerReceiptSettings(settings);
     const instoreInstantTicketSettings = normalizeInstoreInstantTicketSettings(settings);
+    const cashDrawerSettings = normalizeCashDrawerSettings(settings);
     const marketplaceSyncWindow = normalizeMarketplaceSyncWindow({
         startTime: settings.marketplaceSyncStartTime,
         endTime: settings.marketplaceSyncEndTime,
@@ -470,6 +481,7 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
         instoreOrderAutoPrintEnabled: settings.instoreOrderAutoPrintEnabled !== false,
         ...instoreCustomerReceiptSettings,
         ...instoreInstantTicketSettings,
+        ...cashDrawerSettings,
 
         printerSelectedTarget: settings.printerSelectedTarget ? String(settings.printerSelectedTarget) : null,
         printerSaved: Array.isArray(settings.printerSaved) ? settings.printerSaved.filter(isSavedPrinter) : [],

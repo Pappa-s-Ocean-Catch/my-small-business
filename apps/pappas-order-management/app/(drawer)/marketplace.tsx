@@ -1,3 +1,6 @@
+import { useMarketplaceAdmin } from '@/hooks/useMarketplaceAdmin';
+import { createLoginModalHandoff } from '@/lib/marketplace-login';
+import { MarketplaceLoginModal } from '@/components/MarketplaceLoginModal';
 import { FullScreenModal } from '@/components/ui/FullScreenModal';
 import { appDialog as Alert } from '@/lib/app-dialog';
 import { ActionButton as Button } from '@/components/ui/ActionButton';
@@ -8,8 +11,8 @@ import { WorkspaceHeader, Panel, SectionHeader, StatusBadge, EditorSheet } from 
 import { useWindowDimensions } from 'react-native';
 import { designTokens as t } from '@/lib/redesign';
 import { FormField, PageHeader } from '@/components/ui';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, RefreshControl, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Appbar, Card, Checkbox, IconButton, Menu, Portal, Surface, Text, TextInput } from 'react-native-paper';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { DrawerNavigationProp } from '@react-navigation/drawer';
@@ -144,6 +147,7 @@ function formatOrderState(value: string | null | undefined) {
 }
 
 export default function MarketplaceScreen() {
+  const canManageConnection = useMarketplaceAdmin();
   const { height: windowHeight, fontScale } = useWindowDimensions();
   const [contentWidth, setContentWidth] = useState(0);
   const compact = contentWidth / fontScale < 600;
@@ -155,7 +159,17 @@ export default function MarketplaceScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const editorLoginHandoff = useRef(createLoginModalHandoff(Platform.OS === 'ios')).current;
+  const [loginProvider, setLoginProvider] = useState<ProviderTab | null>(null);
+  const [loginConfig, setLoginConfig] = useState<Record<string, string | number | boolean | null>>({});
   const [cookieInput, setCookieInput] = useState('');
+  useEffect(() => {
+    if (!canManageConnection) {
+      setShowSettingsModal(false);
+      setLoginProvider(null);
+      setCookieInput('');
+    }
+  }, [canManageConnection]);
   const [businessIdInput, setBusinessIdInput] = useState('');
   const [storeIdInput, setStoreIdInput] = useState('');
   const [ddAttKeyInput, setDdAttKeyInput] = useState('');
@@ -369,6 +383,7 @@ export default function MarketplaceScreen() {
   };
 
   const handleSaveCookies = async () => {
+    if (!canManageConnection) return;
     const nextCookies = cookieInput.trim();
     if (!nextCookies) return;
 
@@ -415,6 +430,7 @@ export default function MarketplaceScreen() {
   };
 
   const handleClearCookies = async () => {
+    if (!canManageConnection) return;
     try {
       setSaving(true);
       await deleteMarketplaceCookies(providerTab);
@@ -638,7 +654,7 @@ export default function MarketplaceScreen() {
             return <Panel key={provider} style={{ flex: 1, minWidth: 0, padding: 20 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><Text style={{ fontSize: 18, fontWeight: '700', color: t.color.text }}>{PROVIDER_LABELS[provider]}</Text><StatusBadge label={status.configured ? 'Configured' : 'Not configured'} tone={status.configured ? 'success' : 'warning'} /></View>
               <Text style={{ color: t.color.muted, fontSize: 14 }}>{status.configured ? `Updated ${formatStatusDate(status.updatedAt)}` : provider === 'uber_eats' ? 'Connect your store to load marketplace orders.' : 'Manage connection and synchronisation.'}</Text>
-              <Button mode="outlined" contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => { setProviderTab(provider); setShowSettingsModal(true); }}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button>
+              {canManageConnection ? <Button mode="outlined" contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => { setProviderTab(provider); setShowSettingsModal(true); }}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button> : <Text style={{ color: t.color.muted, fontSize: 14 }}>An admin manages this marketplace connection.</Text>}
             </Panel>;
           })}
         </View>
@@ -1044,11 +1060,33 @@ export default function MarketplaceScreen() {
               )}
         </FullScreenModal>
 
-        <EditorSheet visible={showSettingsModal} title={`Connect ${providerLabel}`} pending={saving} dirty={!!cookieInput.trim() || businessIdInput !== String(currentStatus.providerConfig.businessId || '') || storeIdInput !== String(currentStatus.providerConfig.storeId || '') || ddAttKeyInput !== String(currentStatus.providerConfig.ddAttKey || '')} onDismiss={() => { setShowSettingsModal(false); setCookieInput(''); setBusinessIdInput(''); setStoreIdInput(''); setDdAttKeyInput(''); }} footer={(dismiss) => <>
+        {canManageConnection && loginProvider && <MarketplaceLoginModal
+          key={loginProvider}
+          provider={loginProvider}
+          providerConfig={loginConfig}
+          onClose={() => { setLoginProvider(null); setShowSettingsModal(true); }}
+          onSaved={(status) => {
+            setCredentialStatus((prev) => ({ ...prev, [status.provider]: status }));
+            setLoginProvider(null);
+            setCookieInput('');
+            handleRefresh();
+          }}
+        />}
+
+        <EditorSheet visible={canManageConnection && showSettingsModal} onDismissed={() => editorLoginHandoff.didDismiss()} title={`Connect ${providerLabel}`} pending={saving} dirty={!!cookieInput.trim() || businessIdInput !== String(currentStatus.providerConfig.businessId || '') || storeIdInput !== String(currentStatus.providerConfig.storeId || '') || ddAttKeyInput !== String(currentStatus.providerConfig.ddAttKey || '')} onDismiss={() => { setShowSettingsModal(false); setCookieInput(''); setBusinessIdInput(''); setStoreIdInput(''); setDdAttKeyInput(''); }} footer={(dismiss) => <>
           <Button mode="outlined" onPress={dismiss} disabled={saving} contentStyle={{ minHeight: 48 }}>Cancel</Button>
           {currentStatus.configured && <Button mode="outlined" onPress={() => void handleClearCookies()} disabled={saving} contentStyle={{ minHeight: 48 }}>Clear</Button>}
           <Button mode="contained" onPress={() => void handleSaveCookies()} loading={saving} disabled={saving || !cookieInput.trim() || (isDoorDash && (!businessIdInput.trim() || !storeIdInput.trim()))} contentStyle={{ minHeight: 48 }}>Save connection</Button>
         </>}>
+          <Button mode="contained" icon="login" disabled={saving || !canManageConnection} onPress={() => {
+            if (!canManageConnection) return;
+            setLoginConfig({ ...currentStatus.providerConfig, ...(isDoorDash ? {
+              businessId: businessIdInput.trim(), storeId: storeIdInput.trim(), ddAttKey: ddAttKeyInput.trim(),
+            } : {}) });
+            editorLoginHandoff.closeThenOpen(() => setShowSettingsModal(false), () => setLoginProvider(providerTab));
+          }}>Log in and sync {providerLabel}</Button>
+          <Text style={{ color: t.color.muted, fontSize: 14 }}>Or connect manually using a browser session:</Text>
+
           <Text style={{ color: t.color.muted, fontSize: 14 }}>Paste the cookie header from your merchant browser session. Saved credentials are encrypted for register synchronisation.</Text>
 
           {isDoorDash ? (

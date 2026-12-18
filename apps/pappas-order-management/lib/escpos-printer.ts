@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { PrinterImageSource } from './printer-image';
 import { getNativeRawTcpPrinter, type NativeRawTcpPrintOptions } from './raw-tcp-native';
 import { buildDocumentPrintJob } from './escpos-document';
+import { buildCashDrawerKickBytes, type CashDrawerPin } from './cash-drawer';
 import type { EscPosDocument } from './instore-instant-ticket';
 import { retainReceiptCapture, releaseReceiptCapture } from './receipt-capture-lifecycle';
 export {
@@ -485,7 +486,86 @@ export async function escposPrintOrderImage(
   }
 }
 
+export async function escposOpenCashDrawer(
+  printer: SavedPrinter,
+  pin: CashDrawerPin = 'pin2'
+): Promise<void> {
+  assertPrinter(printer);
+  if (isSimulatorPrinter(printer)) {
+    throw new Error('Cash drawer requires a physical printer or Sunmi terminal.');
+  }
+
+  const kickBytes = buildCashDrawerKickBytes(pin);
+
+  return enqueuePrinterJob(printer, async () => {
+    const driver = getPrinterDriver(printer);
+
+    if (driver === 'sunmi') {
+      const sunmi = getSunmiPrinter();
+      if (typeof sunmi.openDrawer === 'function') {
+        await sunmi.openDrawer();
+      } else {
+        await sunmi.printRaw(Array.from(kickBytes));
+      }
+      return;
+    }
+
+    if (driver === 'rawTcp') {
+      if (Platform.OS === 'android') {
+        const nativePrinter = getNativeRawTcpPrinter();
+        if (!nativePrinter || typeof nativePrinter.printRaw !== 'function') {
+          throw new Error('Native Raw TCP cash drawer kick requires an updated native build.');
+        }
+        const { host, port } = getRawTcpConnectionOptions(printer);
+        const result = await nativePrinter.printRaw({
+          host,
+          port,
+          bytes: Array.from(kickBytes),
+          timeoutMs: 10000,
+        });
+        if (!result.ok || !result.sent) {
+          throw new Error('Native Raw TCP did not send the cash drawer signal.');
+        }
+        return;
+      }
+      await withRawTcpPrinter(printer, (socket) => writeRawBytes(socket, kickBytes), {
+        timeoutMs: 10000,
+      });
+      return;
+    }
+
+    await withConnectedPrinter(
+      printer,
+      async (device) => {
+        if (typeof device.addPulse === 'function') {
+          const constants = getEscPosModule()?.PrinterConstants;
+          const pin2Const = constants?.DRAWER_2PIN;
+          const pin5Const = constants?.DRAWER_5PIN;
+          if (pin === 'pin5') {
+            await device.addPulse(pin5Const !== undefined ? { drawer: pin5Const } : {});
+          } else if (pin === 'both') {
+            await device.addPulse(pin2Const !== undefined ? { drawer: pin2Const } : {});
+            if (pin5Const !== undefined) {
+              await device.addPulse({ drawer: pin5Const });
+            }
+          } else {
+            await device.addPulse(pin2Const !== undefined ? { drawer: pin2Const } : {});
+          }
+        } else {
+          throw new Error('Selected printer driver does not support cash drawer pulse commands.');
+        }
+        await device.sendData();
+      },
+      { timeoutMs: 15000 }
+    );
+  });
+}
+
 function getSunmiPrinter() {
   if (Platform.OS !== 'android') throw new Error('Sunmi built-in printing is only available on Android.');
-  return requireNativeModule<{ printImage(uri: string, width: number, copies: number): Promise<void>; printRaw(bytes: number[]): Promise<void> }>('SunmiPrinter');
+  return requireNativeModule<{
+    printImage(uri: string, width: number, copies: number): Promise<void>;
+    printRaw(bytes: number[]): Promise<void>;
+    openDrawer?(): Promise<void>;
+  }>('SunmiPrinter');
 }

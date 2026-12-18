@@ -3,7 +3,10 @@
   "name": "Marketplace Session Sync",
   "version": "1.0.0",
   "description": "Refreshes the saved Uber Eats and DoorDash marketplace sessions on demand.",
-  "permissions": ["storage", "webRequest"],
+  "permissions": [
+    "storage",
+    "webRequest"
+  ],
   "host_permissions": [
     "https://merchants.ubereats.com/*",
     "https://www.doordash.com/*",
@@ -24,7 +27,9 @@
         "https://merchants.ubereats.com/manager/*",
         "https://www.doordash.com/merchant/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
@@ -34,5 +39,6 @@
   },
   "action": {
     "default_title": "Marketplace Session Sync"
-  }
+  },
+  "key": "L1VzZXJzL3RydW9uZ25ndXllbi9zb3VyY2UvbXktc21hbGwtYnVzaW5lc3MvUGx1Z2lucy9tYXJrZXRwbGFjZS1zZXNzaW9uLXN5bmMtZXh0ZW5zaW9u"
 }

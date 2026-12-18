@@ -23,6 +23,27 @@ private val sunmiQueue = Mutex()
 class SunmiPrinterModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SunmiPrinter")
+    AsyncFunction("openDrawer") Coroutine { ->
+      withService { printer ->
+        val result = CompletableDeferred<Unit>()
+        val callback = object : InnerResultCallback() {
+          override fun onRunResult(success: Boolean) {
+            if (success) result.complete(Unit)
+            else result.completeExceptionally(IllegalStateException("Sunmi rejected cash drawer open command"))
+          }
+          override fun onReturnString(value: String?) { }
+          override fun onRaiseException(code: Int, message: String?) {
+            result.completeExceptionally(IllegalStateException("Sunmi cash drawer error $code: $message"))
+          }
+          override fun onPrintResult(code: Int, message: String?) {
+            if (code == 0) result.complete(Unit)
+            else result.completeExceptionally(IllegalStateException("Sunmi cash drawer result $code: $message"))
+          }
+        }
+        printer.openDrawer(callback)
+        result.await()
+      }
+    }
     AsyncFunction("printRaw") Coroutine { values: List<Int> ->
       require(values.isNotEmpty() && values.size <= 1024 * 1024 && values.all { it in 0..255 }) { "Invalid Sunmi document bytes" }
       withPrinter { printer -> transaction(printer) { printer.sendRAWData(values.map { it.toByte() }.toByteArray(), null) } }
@@ -67,7 +88,7 @@ class SunmiPrinterModule : Module() {
     }
   }
 
-  private suspend fun withPrinter(job: suspend (SunmiPrinterService) -> Unit) = sunmiQueue.withLock {
+  private suspend fun withService(job: suspend (SunmiPrinterService) -> Unit) = sunmiQueue.withLock {
     val context = appContext.reactContext ?: error("Android context unavailable")
     val connection = CompletableDeferred<SunmiPrinterService>()
     val callback = object : InnerPrinterCallback() {
@@ -81,9 +102,6 @@ class SunmiPrinterModule : Module() {
         check(bound) { "Sunmi printer service is unavailable on this device" }
         val printer = connection.await()
         withContext(Dispatchers.IO) {
-          check(manager.hasPrinter(printer)) { "No built-in Sunmi printer detected" }
-          val state = printer.updatePrinterState()
-          check(state == 1) { "Sunmi printer is not ready (status $state)" }
           job(printer)
         }
       }
@@ -93,6 +111,14 @@ class SunmiPrinterModule : Module() {
         try { manager.unBindService(context, callback) } catch (_: Exception) { }
       }
     }
+  }
+
+  private suspend fun withPrinter(job: suspend (SunmiPrinterService) -> Unit) = withService { printer ->
+    val manager = InnerPrinterManager.getInstance()
+    check(manager.hasPrinter(printer)) { "No built-in Sunmi printer detected" }
+    val state = printer.updatePrinterState()
+    check(state == 1) { "Sunmi printer is not ready (status $state)" }
+    job(printer)
   }
 
   private suspend fun transaction(printer: SunmiPrinterService, commands: () -> Unit) {
