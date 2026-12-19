@@ -44,9 +44,9 @@ export const useAppSettingsStore = create<AppSettingsState>((set, get) => ({
     hydrating: false,
   }),
   saveSettings: async (settings) => {
-    await saveAppSettings(settings);
+    const normalized = await saveAppSettings(settings);
     set({
-      settings,
+      settings: normalized,
       hydrated: true,
       hydrating: false,
     });

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Icon, TextInput } from 'react-native-paper';
 import { EditorSheet, designTokens as tokens } from '@/components/ui';
+import { autoOpenCashDrawerOnCashTender } from '@/lib/cash-drawer-dispatch';
 
 type CashTenderModalProps = {
   visible: boolean;
@@ -29,13 +30,17 @@ export function CashTenderModal({ visible, total, onCancel, onConfirm }: CashTen
   const [confirming, setConfirming] = useState(false);
   const confirmed = useRef(false);
   const replaceOnKey = useRef(true);
+  const wasVisibleRef = useRef(false);
 
   useEffect(() => {
-    if (visible) {
+    const justOpened = visible && !wasVisibleRef.current;
+    wasVisibleRef.current = visible;
+    if (justOpened) {
       setAmountText('50.00');
       setConfirming(false);
       confirmed.current = false;
       replaceOnKey.current = true;
+      void autoOpenCashDrawerOnCashTender();
     }
   }, [visible]);
 

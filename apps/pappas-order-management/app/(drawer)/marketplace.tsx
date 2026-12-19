@@ -1,5 +1,11 @@
 import { MarketplaceOrderError } from '@/components/MarketplaceOrderError';
 import { useMarketplaceAdmin } from '@/hooks/useMarketplaceAdmin';
+import { useAppSettingsQuery } from '@/hooks/useAppSettingsQuery';
+import {
+  formatMarketplaceFetchModeLabel,
+  getMarketplaceProviderCustomServerUrl,
+  getMarketplaceProviderFetchMode,
+} from '@/lib/marketplace-auto-sync-settings';
 import { createLoginModalHandoff } from '@/lib/marketplace-login';
 import { MarketplaceLoginModal } from '@/components/MarketplaceLoginModal';
 import { FullScreenModal } from '@/components/ui/FullScreenModal';
@@ -149,6 +155,7 @@ function formatOrderState(value: string | null | undefined) {
 
 export default function MarketplaceScreen() {
   const canManageConnection = useMarketplaceAdmin();
+  const { data: appSettings } = useAppSettingsQuery();
   const { height: windowHeight, fontScale } = useWindowDimensions();
   const [contentWidth, setContentWidth] = useState(0);
   const compact = contentWidth / fontScale < 600;
@@ -209,23 +216,48 @@ export default function MarketplaceScreen() {
     uber_eats: { provider: 'uber_eats', configured: false, updatedAt: null, configuredBy: null, providerConfig: {} },
     doordash: { provider: 'doordash', configured: false, updatedAt: null, configuredBy: null, providerConfig: {} },
   });
+  const [statusErrors, setStatusErrors] = useState<Record<MarketplaceProvider, string | null>>({
+    uber_eats: null,
+    doordash: null,
+  });
+  const [listError, setListError] = useState<string | null>(null);
+
+  const activeProviderFetchMode = getMarketplaceProviderFetchMode(appSettings, providerTab);
+  const activeProviderCustomServerUrl = getMarketplaceProviderCustomServerUrl(appSettings, providerTab);
 
   const loadStatuses = useCallback(async () => {
     try {
       setLoading(true);
-      const [uberEatsStatus, doordashStatus] = await Promise.all([
+      const [uberEatsResult, doordashResult] = await Promise.allSettled([
         getMarketplaceCredentialStatus('uber_eats'),
         getMarketplaceCredentialStatus('doordash'),
       ]);
-      setCredentialStatus({
-        uber_eats: uberEatsStatus,
-        doordash: doordashStatus,
+      setCredentialStatus((prev) => ({
+        uber_eats: uberEatsResult.status === 'fulfilled'
+          ? uberEatsResult.value
+          : { ...prev.uber_eats, configured: false },
+        doordash: doordashResult.status === 'fulfilled'
+          ? doordashResult.value
+          : { ...prev.doordash, configured: false },
+      }));
+      setStatusErrors({
+        uber_eats: uberEatsResult.status === 'rejected'
+          ? (uberEatsResult.reason instanceof Error ? uberEatsResult.reason.message : 'Unable to reach Uber Eats server')
+          : null,
+        doordash: doordashResult.status === 'rejected'
+          ? (doordashResult.reason instanceof Error ? doordashResult.reason.message : 'Unable to reach DoorDash server')
+          : null,
       });
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [
+    appSettings.marketplaceUberFetchMode,
+    appSettings.marketplaceUberCustomServerUrl,
+    appSettings.marketplaceDoorDashFetchMode,
+    appSettings.marketplaceDoorDashCustomServerUrl,
+  ]);
 
   const currentStatus = credentialStatus[providerTab];
   const providerLabel = PROVIDER_LABELS[providerTab];
@@ -250,16 +282,28 @@ export default function MarketplaceScreen() {
 
     try {
       setHistoryLoading(true);
+      setListError(null);
       const result = await getMarketplaceHistory(providerTab, {
         dateRange: historyDateRange,
         statuses: providerTab === 'doordash' ? selectedHistoryStatuses : undefined,
         mode: 'history',
       });
       setHistoryOrders(result.orders);
+    } catch (error) {
+      setHistoryOrders([]);
+      setListError(error instanceof Error ? error.message : 'Failed to load marketplace history');
     } finally {
       setHistoryLoading(false);
     }
-  }, [credentialStatus, historyDateRange, listTab, providerTab, selectedHistoryStatuses]);
+  }, [
+    credentialStatus,
+    historyDateRange,
+    listTab,
+    providerTab,
+    selectedHistoryStatuses,
+    activeProviderFetchMode,
+    activeProviderCustomServerUrl,
+  ]);
 
   const loadScheduledOrders = useCallback(async () => {
     if (listTab !== 'scheduled' || !credentialStatus[providerTab].configured) {
@@ -269,15 +313,26 @@ export default function MarketplaceScreen() {
 
     try {
       setScheduledLoading(true);
+      setListError(null);
       const result = await getMarketplaceHistory(providerTab, {
         dateRange: historyDateRange,
         mode: 'scheduled',
       });
       setScheduledOrders(result.orders);
+    } catch (error) {
+      setScheduledOrders([]);
+      setListError(error instanceof Error ? error.message : 'Failed to load marketplace scheduled orders');
     } finally {
       setScheduledLoading(false);
     }
-  }, [credentialStatus, historyDateRange, listTab, providerTab]);
+  }, [
+    credentialStatus,
+    historyDateRange,
+    listTab,
+    providerTab,
+    activeProviderFetchMode,
+    activeProviderCustomServerUrl,
+  ]);
 
   const loadActiveOrders = useCallback(async () => {
     if (listTab !== 'active' || !credentialStatus[providerTab].configured) {
@@ -287,12 +342,22 @@ export default function MarketplaceScreen() {
 
     try {
       setActiveLoading(true);
+      setListError(null);
       const result = await getMarketplaceActiveOrders(providerTab);
       setActiveOrders(result.orders);
+    } catch (error) {
+      setActiveOrders([]);
+      setListError(error instanceof Error ? error.message : 'Failed to load marketplace active orders');
     } finally {
       setActiveLoading(false);
     }
-  }, [credentialStatus, listTab, providerTab]);
+  }, [
+    credentialStatus,
+    listTab,
+    providerTab,
+    activeProviderFetchMode,
+    activeProviderCustomServerUrl,
+  ]);
 
   const loadMappings = useCallback(async () => {
     try {
@@ -660,9 +725,14 @@ export default function MarketplaceScreen() {
         <View style={{ flexDirection: contentWidth >= 900 ? 'row' : 'column', gap: 20 }}>
           {(['uber_eats', 'doordash'] as ProviderTab[]).map((provider) => {
             const status = credentialStatus[provider];
+            const providerFetchMode = getMarketplaceProviderFetchMode(appSettings, provider);
+            const providerCustomUrl = getMarketplaceProviderCustomServerUrl(appSettings, provider);
+            const providerStatusError = statusErrors[provider];
             return <Panel key={provider} style={{ flex: 1, minWidth: 0, padding: 20 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}><Text style={{ fontSize: 18, fontWeight: '700', color: t.color.text }}>{PROVIDER_LABELS[provider]}</Text><StatusBadge label={status.configured ? 'Configured' : 'Not configured'} tone={status.configured ? 'success' : 'warning'} /></View>
               <Text style={{ color: t.color.muted, fontSize: 14 }}>{status.configured ? `Updated ${formatStatusDate(status.updatedAt)}` : provider === 'uber_eats' ? 'Connect your store to load marketplace orders.' : 'Manage connection and synchronisation.'}</Text>
+              <Text style={{ color: t.color.muted, fontSize: 13 }}>Request mode: {formatMarketplaceFetchModeLabel(providerFetchMode, providerCustomUrl)}</Text>
+              {providerStatusError ? <Text style={{ color: t.color.danger, fontSize: 13 }}>{providerStatusError}</Text> : null}
               {canManageConnection ? <Button mode="outlined" disabled={loading} contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => { if (loading) return; setProviderTab(provider); setShowSettingsModal(true); }}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button> : <Text style={{ color: t.color.muted, fontSize: 14 }}>An admin manages this marketplace connection.</Text>}
             </Panel>;
           })}
@@ -672,13 +742,16 @@ export default function MarketplaceScreen() {
 
         <SegmentedButtons
           value={providerTab}
-          onValueChange={(value) => setProviderTab(value as ProviderTab)}
+          onValueChange={(value) => {
+            setListError(null);
+            setProviderTab(value as ProviderTab);
+          }}
           buttons={PROVIDER_TAB_OPTIONS.map((button) => ({ ...button, label: PROVIDER_LABELS[button.value as ProviderTab] }))}
         />
 
         <View style={styles.tableSection}>
           <View style={styles.tableHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><SegmentedButtons style={{ flex: 1 }} value={listTab} onValueChange={(value) => setListTab(value as MarketplaceListTab)} buttons={LIST_TAB_OPTIONS} /><Button mode="outlined" onPress={() => void Promise.all([loadStatuses(), loadHistory(), loadActiveOrders(), loadScheduledOrders()])} loading={loading || historyLoading || activeLoading || scheduledLoading} contentStyle={{ minHeight: 48 }}>Refresh</Button></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><SegmentedButtons style={{ flex: 1 }} value={listTab} onValueChange={(value) => { setListError(null); setListTab(value as MarketplaceListTab); }} buttons={LIST_TAB_OPTIONS} /><Button mode="outlined" onPress={() => void Promise.all([loadStatuses(), loadHistory(), loadActiveOrders(), loadScheduledOrders()])} loading={loading || historyLoading || activeLoading || scheduledLoading} contentStyle={{ minHeight: 48 }}>Refresh</Button></View>
 
           </View>
 
@@ -701,13 +774,19 @@ export default function MarketplaceScreen() {
           <Card mode="outlined" style={styles.tableCard}>
             <Card.Content>
               <>
-              <View style={[styles.tableColumns, (compact || !currentStatus.configured) && { display: 'none' }]}>
+              {listError ? (
+                <View style={styles.placeholderPanel}>
+                  <Text style={[styles.placeholderTitle, { color: t.color.danger }]}>Could not load {providerLabel} orders</Text>
+                  <Text style={styles.placeholderText}>{listError}</Text>
+                </View>
+              ) : null}
+              <View style={[styles.tableColumns, (compact || !currentStatus.configured || !!listError) && { display: 'none' }]}>
                 <Text style={[styles.tableHeading, styles.flex2]}>Order</Text>
                 <Text style={styles.tableHeading}>Customer</Text>
                 <Text style={styles.tableHeading}>Status</Text>
                 <Text style={styles.tableHeading}>Updated</Text>
               </View>
-              {currentStatus.configured && listTab === 'active' ? (
+              {listError ? null : currentStatus.configured && listTab === 'active' ? (
                 activeOrders.length > 0 ? (
                   <View style={styles.historyList}>
                     {activeOrders.map((order) => (

@@ -2,6 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { createSettingsBackup, parseSettingsBackup } from './settings-backup';
+import { normalizeMarketplaceAutoSyncSettings } from './marketplace-auto-sync-settings';
 import { DEFAULT_APP_SETTINGS, loadAppSettings, type AppSettings } from './settings';
 
 const SETTINGS_BACKUP_FILE_NAME = 'pappas-pos-settings-v1.json';
@@ -26,8 +27,10 @@ export async function pickSettingsBackup(): Promise<AppSettings | null> {
   if (result.canceled) return null;
 
   const contents = await FileSystem.readAsStringAsync(result.assets[0].uri);
+  const parsed = parseSettingsBackup(contents);
   return {
     ...DEFAULT_APP_SETTINGS,
-    ...parseSettingsBackup(contents),
+    ...parsed,
+    ...normalizeMarketplaceAutoSyncSettings(parsed),
   } as AppSettings;
 }

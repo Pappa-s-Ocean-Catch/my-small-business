@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import {
   buildCashDrawerKickBytes,
@@ -207,4 +209,106 @@ test('escposOpenCashDrawer sends RJ11 ESC p bytes over Raw TCP and addPulse over
     delete require.cache[require.resolve('../lib/escpos-printer')];
     delete require.cache[require.resolve('../lib/raw-tcp-native')];
   }
+});
+
+test('autoOpenCashDrawerOnCashTender respects cashDrawerEnabled and cashDrawerAutoOpenOnCash', async () => {
+  const Module = require('node:module') as any;
+  const originalLoad = Module._load;
+  const opened: Array<{ printer: SavedPrinter; pin: string }> = [];
+
+  let activeSettings = {
+    ...DEFAULT_CASH_DRAWER_SETTINGS,
+    cashDrawerEnabled: true,
+    cashDrawerAutoOpenOnCash: true,
+    cashDrawerPrinterTarget: rj11TcpPrinter.target,
+    cashDrawerPin: 'pin5' as const,
+    printerSaved: [rj11TcpPrinter],
+  };
+
+  delete require.cache[require.resolve('../lib/cash-drawer-dispatch')];
+
+  Module._load = function (id: string, ...args: unknown[]) {
+    if (id === './settings') {
+      return { loadAppSettings: async () => activeSettings };
+    }
+    if (id === './escpos-printer') {
+      return {
+        escposOpenCashDrawer: async (printer: SavedPrinter, pin: string) => {
+          opened.push({ printer, pin });
+        },
+        formatPrinterError: (err: unknown) => String(err),
+      };
+    }
+    return originalLoad.call(this, id, ...args);
+  };
+
+  try {
+    const { autoOpenCashDrawerOnCashTender } = require('../lib/cash-drawer-dispatch');
+
+    await autoOpenCashDrawerOnCashTender();
+    assert.deepEqual(opened, [{ printer: rj11TcpPrinter, pin: 'pin5' }]);
+
+    activeSettings = { ...activeSettings, cashDrawerEnabled: false };
+    await autoOpenCashDrawerOnCashTender();
+    assert.equal(opened.length, 1);
+
+    activeSettings = { ...activeSettings, cashDrawerEnabled: true, cashDrawerAutoOpenOnCash: false };
+    await autoOpenCashDrawerOnCashTender();
+    assert.equal(opened.length, 1);
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[require.resolve('../lib/cash-drawer-dispatch')];
+  }
+});
+
+test('cash drawer opens on CashTenderModal open and before order payment awaits without double-opening', () => {
+  const read = (rel: string) => readFileSync(path.join(process.cwd(), rel), 'utf8');
+
+  const cashTenderSource = read('components/CashTenderModal.tsx');
+  assert.match(cashTenderSource, /wasVisibleRef/);
+  assert.match(cashTenderSource, /const justOpened = visible && !wasVisibleRef\.current/);
+  assert.match(cashTenderSource, /autoOpenCashDrawerOnCashTender\(\)/);
+
+  const posSource = read('app/pos.tsx');
+  assert.doesNotMatch(posSource, /autoOpenCashDrawerIfEligible/);
+
+  const liveOrdersSource = read('app/(drawer)/(tabs)/live-orders.tsx');
+  assert.match(
+    liveOrdersSource,
+    /handlePaymentStatusUpdate\(orderId,\s*'paid',\s*'Cash',\s*\{\s*skipAutoOpenCashDrawer:\s*true\s*\}\)/
+  );
+
+  const useOrderActionsSource = read('hooks/useOrderActions.ts');
+  const completeCashOpenIdx = useOrderActionsSource.indexOf(
+    "void autoOpenCashDrawerIfEligible('paid', 'Cash', appSettings)"
+  );
+  const completeUpdateIdx = useOrderActionsSource.indexOf(
+    "await updateOrderStatus(order.id, 'completed', 'paid', paymentMethodDetail)"
+  );
+  assert.ok(completeCashOpenIdx !== -1 && completeUpdateIdx !== -1 && completeCashOpenIdx < completeUpdateIdx);
+
+  const paymentCashOpenIdx = useOrderActionsSource.indexOf(
+    "void autoOpenCashDrawerIfEligible('paid', paymentMethodDetail, appSettings)"
+  );
+  const paymentUpdateIdx = useOrderActionsSource.indexOf(
+    'await updatePaymentStatus(orderId, newStatus, paymentMethodDetail)'
+  );
+  assert.ok(paymentCashOpenIdx !== -1 && paymentUpdateIdx !== -1 && paymentCashOpenIdx < paymentUpdateIdx);
+
+  const controllerSource = read('components/OrderDetailController.tsx');
+  const ctrlCompleteOpenIdx = controllerSource.indexOf(
+    "void autoOpenCashDrawerIfEligible('paid', 'Cash')"
+  );
+  const ctrlCompleteUpdateIdx = controllerSource.indexOf(
+    "await updateOrderStatus(selectedOrder.id, 'completed', 'paid', paymentMethodDetail)"
+  );
+  assert.ok(ctrlCompleteOpenIdx !== -1 && ctrlCompleteUpdateIdx !== -1 && ctrlCompleteOpenIdx < ctrlCompleteUpdateIdx);
+
+  const ctrlPaymentOpenIdx = controllerSource.indexOf(
+    "void autoOpenCashDrawerIfEligible('paid', paymentMethodDetail)"
+  );
+  const ctrlPaymentUpdateIdx = controllerSource.indexOf(
+    'await updatePaymentStatus(targetOrderId, newStatus, paymentMethodDetail)'
+  );
+  assert.ok(ctrlPaymentOpenIdx !== -1 && ctrlPaymentUpdateIdx !== -1 && ctrlPaymentOpenIdx < ctrlPaymentUpdateIdx);
 });

@@ -16,11 +16,14 @@ import { MarketplaceSyncAlertBanner } from '@/components/MarketplaceSyncAlertBan
 import { marketplaceSyncAlertStore } from '@/stores/marketplaceSyncAlertStore';
 import { usePrinterAutomationStore } from '@/stores/printerAutomationStore';
 import type { MarketplaceSyncWindow } from '@/lib/marketplace-sync-window';
+import type { MarketplaceFetchMode } from '@/lib/marketplace-auto-sync-settings';
 import { formatPerformanceDuration, isSlowOperation } from '@/lib/performance-trace';
 
 type ProviderSyncOptions = {
   enabled: boolean;
   intervalMs: number;
+  fetchMode?: MarketplaceFetchMode;
+  customServerUrl?: string;
 };
 
 type MarketplaceSyncProviderProps = PropsWithChildren<{
@@ -48,8 +51,12 @@ export function MarketplaceSyncProvider({
 }: MarketplaceSyncProviderProps) {
   const doorDashEnabled = doorDash ? doorDash.enabled : enabled;
   const doorDashIntervalMs = doorDash?.intervalMs ?? intervalMs ?? 30_000;
+  const doorDashFetchMode = doorDash?.fetchMode ?? 'api';
+  const doorDashCustomServerUrl = doorDash?.customServerUrl ?? '';
   const uberEatsEnabled = uberEats ? uberEats.enabled : enabled;
   const uberEatsIntervalMs = uberEats?.intervalMs ?? intervalMs ?? 30_000;
+  const uberEatsFetchMode = uberEats?.fetchMode ?? 'api';
+  const uberEatsCustomServerUrl = uberEats?.customServerUrl ?? '';
 
   const coordinator = useMemo(() => createMarketplaceSyncCoordinator({
     getActiveOrders: (provider) => getMarketplaceActiveOrders(provider, undefined, 'auto-sync'),
@@ -95,8 +102,12 @@ export function MarketplaceSyncProvider({
   }), [
     doorDashEnabled,
     doorDashIntervalMs,
+    doorDashFetchMode,
+    doorDashCustomServerUrl,
     uberEatsEnabled,
     uberEatsIntervalMs,
+    uberEatsFetchMode,
+    uberEatsCustomServerUrl,
     syncWindow.endTime,
     syncWindow.startTime,
   ]);

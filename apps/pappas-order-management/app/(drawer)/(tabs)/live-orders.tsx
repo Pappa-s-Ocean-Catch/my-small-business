@@ -971,7 +971,7 @@ export default function LiveOrdersScreen() {
           if (!cashTenderOrder) return;
           const orderId = cashTenderOrder.id;
           setCashTenderOrder(null);
-          void handlePaymentStatusUpdate(orderId, 'paid', 'Cash');
+          void handlePaymentStatusUpdate(orderId, 'paid', 'Cash', { skipAutoOpenCashDrawer: true });
         }}
       />
 

@@ -15,7 +15,11 @@ import { ScrollView, StyleSheet, View, Platform, TextInput as NativeTextInput } 
 import { Text, Chip } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { DEFAULT_APP_SETTINGS, type CashDrawerPin, type PrinterSectionAssignment } from '@/lib/settings';
+import { DEFAULT_APP_SETTINGS, type CashDrawerPin, type MarketplaceFetchMode, type PrinterSectionAssignment } from '@/lib/settings';
+import {
+    normalizeMarketplaceCustomServerUrlInput,
+    parseMarketplaceCustomServerUrl,
+} from '@/lib/marketplace-auto-sync-settings';
 import { playNewOrderSound, SOUND_OPTIONS, type SoundId } from '@/lib/sounds';
 import { PRINT_SECTION_OPTIONS } from '@/utils/orderUtils';
 import { BRAND_COLORS } from '@/utils/brand';
@@ -108,7 +112,10 @@ export default function SettingsScreen() {
     const [marketplaceUberSyncIntervalSecText, setMarketplaceUberSyncIntervalSecText] = useState(String(DEFAULT_APP_SETTINGS.marketplaceUberSyncIntervalSec));
     const [marketplaceSyncStartTime, setMarketplaceSyncStartTime] = useState(DEFAULT_APP_SETTINGS.marketplaceSyncStartTime);
     const [marketplaceSyncEndTime, setMarketplaceSyncEndTime] = useState(DEFAULT_APP_SETTINGS.marketplaceSyncEndTime);
-    const [marketplaceFetchMode, setMarketplaceFetchMode] = useState<'api' | 'local'>(DEFAULT_APP_SETTINGS.marketplaceFetchMode);
+    const [marketplaceDoorDashFetchMode, setMarketplaceDoorDashFetchMode] = useState<MarketplaceFetchMode>(DEFAULT_APP_SETTINGS.marketplaceDoorDashFetchMode);
+    const [marketplaceDoorDashCustomServerUrl, setMarketplaceDoorDashCustomServerUrl] = useState(DEFAULT_APP_SETTINGS.marketplaceDoorDashCustomServerUrl);
+    const [marketplaceUberFetchMode, setMarketplaceUberFetchMode] = useState<MarketplaceFetchMode>(DEFAULT_APP_SETTINGS.marketplaceUberFetchMode);
+    const [marketplaceUberCustomServerUrl, setMarketplaceUberCustomServerUrl] = useState(DEFAULT_APP_SETTINGS.marketplaceUberCustomServerUrl);
     const [callerIdEnabled, setCallerIdEnabled] = useState(DEFAULT_APP_SETTINGS.callerIdEnabled);
     const [aiCallAssistantEnabled, setAiCallAssistantEnabled] = useState(DEFAULT_APP_SETTINGS.aiCallAssistantEnabled);
     const [callerIdPortText, setCallerIdPortText] = useState(String(DEFAULT_APP_SETTINGS.callerIdPort));
@@ -182,7 +189,10 @@ export default function SettingsScreen() {
         setMarketplaceUberSyncIntervalSecText(String(currentSettings.marketplaceUberSyncIntervalSec));
         setMarketplaceSyncStartTime(currentSettings.marketplaceSyncStartTime);
         setMarketplaceSyncEndTime(currentSettings.marketplaceSyncEndTime);
-        setMarketplaceFetchMode(currentSettings.marketplaceFetchMode);
+        setMarketplaceDoorDashFetchMode(currentSettings.marketplaceDoorDashFetchMode);
+        setMarketplaceDoorDashCustomServerUrl(currentSettings.marketplaceDoorDashCustomServerUrl);
+        setMarketplaceUberFetchMode(currentSettings.marketplaceUberFetchMode);
+        setMarketplaceUberCustomServerUrl(currentSettings.marketplaceUberCustomServerUrl);
         setCallerIdEnabled(currentSettings.callerIdEnabled);
         setAiCallAssistantEnabled(currentSettings.aiCallAssistantEnabled);
         setCallerIdPortText(String(currentSettings.callerIdPort));
@@ -244,7 +254,10 @@ export default function SettingsScreen() {
             setMarketplaceUberSyncIntervalSecText(marketplaceUberSyncIntervalSecText);
             setMarketplaceSyncStartTime(marketplaceSyncStartTime);
             setMarketplaceSyncEndTime(marketplaceSyncEndTime);
-            setMarketplaceFetchMode(marketplaceFetchMode);
+            setMarketplaceDoorDashFetchMode(marketplaceDoorDashFetchMode);
+            setMarketplaceDoorDashCustomServerUrl(marketplaceDoorDashCustomServerUrl);
+            setMarketplaceUberFetchMode(marketplaceUberFetchMode);
+            setMarketplaceUberCustomServerUrl(marketplaceUberCustomServerUrl);
             setCallerIdEnabled(callerIdEnabled);
             setAiCallAssistantEnabled(aiCallAssistantEnabled);
             setCallerIdPortText(callerIdPortText);
@@ -318,14 +331,17 @@ export default function SettingsScreen() {
     );
 
     const marketplaceSummary = (() => {
+        const modeTag = (mode: MarketplaceFetchMode) =>
+            mode === 'local' ? 'Local' : mode === 'custom' ? 'Custom' : 'Server';
         const parts: string[] = [];
         if (marketplaceDoorDashSyncEnabled) {
-            parts.push(`DoorDash (${marketplaceDoorDashSyncIntervalSecText || 30}s)`);
+            parts.push(`DoorDash (${marketplaceDoorDashSyncIntervalSecText || 30}s • ${modeTag(marketplaceDoorDashFetchMode)})`);
         }
         if (marketplaceUberSyncEnabled) {
-            parts.push(`Uber Eats (${marketplaceUberSyncIntervalSecText || 30}s)`);
+            parts.push(`Uber Eats (${marketplaceUberSyncIntervalSecText || 30}s • ${modeTag(marketplaceUberFetchMode)})`);
         }
-        return parts.length > 0 ? parts.join(', ') : 'Disabled on this tablet';
+        if (parts.length > 0) return parts.join(', ');
+        return `Auto-sync off • DD ${modeTag(marketplaceDoorDashFetchMode)}, UE ${modeTag(marketplaceUberFetchMode)}`;
     })();
     const refreshSummary = `Every ${refreshIntervalSecText} seconds`;
     const soundSummary = soundEnabled ? `${selectedSoundLabel} • ${repeatCountText} plays` : 'Disabled';
@@ -771,6 +787,24 @@ export default function SettingsScreen() {
             Alert.alert('Invalid marketplace sync window', 'Set a start and end time in HH:MM format, with the end time after the start time.');
             return;
         }
+        let resolvedDoorDashCustomServerUrl = normalizeMarketplaceCustomServerUrlInput(marketplaceDoorDashCustomServerUrl);
+        if (marketplaceDoorDashFetchMode === 'custom') {
+            const parsed = parseMarketplaceCustomServerUrl(marketplaceDoorDashCustomServerUrl);
+            if (!parsed.ok) {
+                Alert.alert('Invalid DoorDash custom server', parsed.error);
+                return;
+            }
+            resolvedDoorDashCustomServerUrl = parsed.url;
+        }
+        let resolvedUberCustomServerUrl = normalizeMarketplaceCustomServerUrlInput(marketplaceUberCustomServerUrl);
+        if (marketplaceUberFetchMode === 'custom') {
+            const parsed = parseMarketplaceCustomServerUrl(marketplaceUberCustomServerUrl);
+            if (!parsed.ok) {
+                Alert.alert('Invalid Uber Eats custom server', parsed.error);
+                return;
+            }
+            resolvedUberCustomServerUrl = parsed.url;
+        }
         if ([soundRepeatCount, marketplaceUberSoundRepeatCount, marketplaceDoorDashSoundRepeatCount].some(count => count < 1 || count > 10)) {
             Alert.alert('Invalid play count', 'Please enter a value between 1 and 10.');
             return;
@@ -869,7 +903,13 @@ export default function SettingsScreen() {
                 marketplaceUberSyncIntervalSec,
                 marketplaceSyncStartTime,
                 marketplaceSyncEndTime,
-                marketplaceFetchMode,
+                marketplaceFetchMode: marketplaceDoorDashFetchMode === marketplaceUberFetchMode
+                    ? marketplaceDoorDashFetchMode
+                    : currentSettings.marketplaceFetchMode,
+                marketplaceDoorDashFetchMode,
+                marketplaceDoorDashCustomServerUrl: resolvedDoorDashCustomServerUrl,
+                marketplaceUberFetchMode,
+                marketplaceUberCustomServerUrl: resolvedUberCustomServerUrl,
                 callerIdEnabled,
                 aiCallAssistantEnabled,
                 callerIdPort,
@@ -900,8 +940,17 @@ export default function SettingsScreen() {
                 printerHighQuality,
                 printerDebugFooter,
             });
-            if (marketplaceFetchMode !== currentSettings.marketplaceFetchMode) {
-                invalidateLocalMarketplaceSession();
+            if (
+                marketplaceDoorDashFetchMode !== currentSettings.marketplaceDoorDashFetchMode
+                || resolvedDoorDashCustomServerUrl !== currentSettings.marketplaceDoorDashCustomServerUrl
+            ) {
+                invalidateLocalMarketplaceSession('doordash');
+            }
+            if (
+                marketplaceUberFetchMode !== currentSettings.marketplaceUberFetchMode
+                || resolvedUberCustomServerUrl !== currentSettings.marketplaceUberCustomServerUrl
+            ) {
+                invalidateLocalMarketplaceSession('uber_eats');
             }
             Alert.alert('Saved', 'Settings updated.');
         } catch (e) {
@@ -1318,19 +1367,90 @@ export default function SettingsScreen() {
                             {activeDialog === 'marketplace' && (
                                 <View style={{ gap: 18 }}>
                                     {[
-                                        { name: 'DoorDash', enabled: marketplaceDoorDashSyncEnabled, setEnabled: setMarketplaceDoorDashSyncEnabled, interval: marketplaceDoorDashSyncIntervalSecText, setInterval: setMarketplaceDoorDashSyncIntervalSecText },
-                                        { name: 'Uber Eats', enabled: marketplaceUberSyncEnabled, setEnabled: setMarketplaceUberSyncEnabled, interval: marketplaceUberSyncIntervalSecText, setInterval: setMarketplaceUberSyncIntervalSecText },
-                                    ].map((provider) => <View key={provider.name} style={{ flexDirection: compact ? 'column' : 'row', gap: 20 }}>
-                                        <View style={{ flex: 1, minHeight: 65, borderBottomWidth: 1, borderColor: t.color.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><Text>{provider.name} enabled</Text><Switch accessibilityLabel={`${provider.name} enabled`} value={provider.enabled} onValueChange={provider.setEnabled} /></View>
-                                        <View style={{ flex: 1 }}><FormField label={`${provider.name} interval (seconds)`} value={provider.interval} onChangeText={provider.setInterval} keyboardType="number-pad" disabled={!provider.enabled} />
-                                            {syncPresetsExpanded && <View style={[styles.chipRow, { marginTop: 8 }]}>{[5, 15, 30, 60, 120].map((interval) => <SettingsChoice key={interval} selected={provider.interval === String(interval)} disabled={!provider.enabled} onPress={() => provider.setInterval(String(interval))}>{interval}s</SettingsChoice>)}</View>}
-                                        </View>
-                                    </View>)}
+                                        {
+                                            name: 'DoorDash',
+                                            enabled: marketplaceDoorDashSyncEnabled,
+                                            setEnabled: setMarketplaceDoorDashSyncEnabled,
+                                            interval: marketplaceDoorDashSyncIntervalSecText,
+                                            setInterval: setMarketplaceDoorDashSyncIntervalSecText,
+                                            fetchMode: marketplaceDoorDashFetchMode,
+                                            setFetchMode: setMarketplaceDoorDashFetchMode,
+                                            customServerUrl: marketplaceDoorDashCustomServerUrl,
+                                            setCustomServerUrl: setMarketplaceDoorDashCustomServerUrl,
+                                        },
+                                        {
+                                            name: 'Uber Eats',
+                                            enabled: marketplaceUberSyncEnabled,
+                                            setEnabled: setMarketplaceUberSyncEnabled,
+                                            interval: marketplaceUberSyncIntervalSecText,
+                                            setInterval: setMarketplaceUberSyncIntervalSecText,
+                                            fetchMode: marketplaceUberFetchMode,
+                                            setFetchMode: setMarketplaceUberFetchMode,
+                                            customServerUrl: marketplaceUberCustomServerUrl,
+                                            setCustomServerUrl: setMarketplaceUberCustomServerUrl,
+                                        },
+                                    ].map((provider) => {
+                                        const customValidation = provider.fetchMode === 'custom' && provider.customServerUrl.trim().length > 0
+                                            ? parseMarketplaceCustomServerUrl(provider.customServerUrl)
+                                            : null;
+                                        return (
+                                            <View
+                                                key={provider.name}
+                                                style={{
+                                                    borderWidth: 1,
+                                                    borderColor: t.color.border,
+                                                    borderRadius: t.radius.card,
+                                                    padding: 14,
+                                                    backgroundColor: t.color.surface,
+                                                    gap: 12,
+                                                }}
+                                            >
+                                                <View style={{ flexDirection: compact ? 'column' : 'row', gap: 16 }}>
+                                                    <View style={{ flex: 1, minHeight: 56, borderBottomWidth: 1, borderColor: t.color.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                        <Text style={{ fontWeight: '700', fontSize: 15, color: t.color.text }}>{provider.name} auto-sync</Text>
+                                                        <Switch accessibilityLabel={`${provider.name} enabled`} value={provider.enabled} onValueChange={provider.setEnabled} />
+                                                    </View>
+                                                    <View style={{ flex: 1 }}>
+                                                        <FormField label={`${provider.name} interval (seconds)`} value={provider.interval} onChangeText={provider.setInterval} keyboardType="number-pad" disabled={!provider.enabled} />
+                                                        {syncPresetsExpanded && <View style={[styles.chipRow, { marginTop: 8 }]}>{[5, 15, 30, 60, 120].map((interval) => <SettingsChoice key={interval} selected={provider.interval === String(interval)} disabled={!provider.enabled} onPress={() => provider.setInterval(String(interval))}>{interval}s</SettingsChoice>)}</View>}
+                                                    </View>
+                                                </View>
+                                                <View style={{ gap: 6 }}>
+                                                    <Text style={styles.label}>{provider.name} request mode</Text>
+                                                    <View style={styles.buttonGroup}>
+                                                        <SettingsChoice selected={provider.fetchMode === 'local'} onPress={() => provider.setFetchMode('local')}>Local device</SettingsChoice>
+                                                        <SettingsChoice selected={provider.fetchMode === 'api'} onPress={() => provider.setFetchMode('api')}>Server</SettingsChoice>
+                                                        <SettingsChoice selected={provider.fetchMode === 'custom'} onPress={() => provider.setFetchMode('custom')}>Custom server</SettingsChoice>
+                                                    </View>
+                                                </View>
+                                                {provider.fetchMode === 'custom' && (
+                                                    <View style={{ gap: 6 }}>
+                                                        <FormField
+                                                            label={`${provider.name} custom server URL or IP`}
+                                                            value={provider.customServerUrl}
+                                                            onChangeText={provider.setCustomServerUrl}
+                                                            placeholder="http://localhost:3001 or 192.168.1.50:3001"
+                                                            autoCapitalize="none"
+                                                            autoCorrect={false}
+                                                            keyboardType="url"
+                                                        />
+                                                        {customValidation && !customValidation.ok ? (
+                                                            <Text style={[styles.helper, { color: t.color.danger }]}>{customValidation.error}</Text>
+                                                        ) : (
+                                                            <Text style={styles.helper}>
+                                                                {customValidation?.ok
+                                                                    ? `Requests will route to ${customValidation.url}`
+                                                                    : 'Enter localhost, a LAN IP, or a remote URL (for example http://localhost:3001 or 192.168.1.50:3001).'}
+                                                            </Text>
+                                                        )}
+                                                    </View>
+                                                )}
+                                            </View>
+                                        );
+                                    })}
                                     <View style={{ flexDirection: compact ? 'column' : 'row', gap: 20 }}><FormField style={{ flex: 1 }} label="Opening time" value={marketplaceSyncStartTime} onChangeText={setMarketplaceSyncStartTime} placeholder="11:00" /><FormField style={{ flex: 1 }} label="Closing time" value={marketplaceSyncEndTime} onChangeText={setMarketplaceSyncEndTime} placeholder="20:30" /></View>
-                                    <Text style={styles.label}>Request mode</Text>
-                                    <View style={styles.buttonGroup}><SettingsChoice selected={marketplaceFetchMode === 'local'} onPress={() => setMarketplaceFetchMode('local')}>Local device</SettingsChoice><SettingsChoice selected={marketplaceFetchMode === 'api'} onPress={() => setMarketplaceFetchMode('api')}>Server</SettingsChoice></View>
                                     <Button mode="text" style={{ alignSelf: 'flex-start' }} icon={syncPresetsExpanded ? 'chevron-down' : 'chevron-right'} onPress={() => setSyncPresetsExpanded((value) => !value)}>Interval presets & details</Button>
-                                    {syncPresetsExpanded && <Text style={styles.helper}>Checks every 5 to 600 seconds. Uses Melbourne time, from opening up to closing. Manual refresh is always available. Server requests use the web API; Local device sends requests directly from this tablet with a session held in memory for up to one hour.</Text>}
+                                    {syncPresetsExpanded && <Text style={styles.helper}>Checks every 5 to 600 seconds. Uses Melbourne time, from opening up to closing. Manual refresh is always available. Each provider independently follows its request mode across auto-sync and manual marketplace views: Server uses the default web API, Local device sends requests directly from this tablet with a session held in memory for up to one hour, and Custom server routes that provider to your entered URL or IP.</Text>}
                                 </View>
                             )}
 

@@ -147,10 +147,10 @@ export const useOrderActions = (
   };
 
   const completeOrderWithPayment = async (order: Order, paymentMethodDetail: 'Card' | 'Cash') => {
-    const result = await updateOrderStatus(order.id, 'completed', 'paid', paymentMethodDetail);
-    if (!result.error && paymentMethodDetail === 'Cash') {
+    if (paymentMethodDetail === 'Cash') {
       void autoOpenCashDrawerIfEligible('paid', 'Cash', appSettings);
     }
+    const result = await updateOrderStatus(order.id, 'completed', 'paid', paymentMethodDetail);
     await processUpdateResult(result);
   };
 
@@ -181,17 +181,22 @@ export const useOrderActions = (
   const handlePaymentStatusUpdate = async (
     orderId: string,
     newStatus: PaymentStatus,
-    paymentMethodDetail?: string | null
+    paymentMethodDetail?: string | null,
+    options?: { skipAutoOpenCashDrawer?: boolean }
   ) => {
     try {
       setUpdatingStatus(orderId);
+      if (
+        !options?.skipAutoOpenCashDrawer
+        && newStatus === 'paid'
+        && paymentMethodDetail?.trim().toLowerCase() === 'cash'
+      ) {
+        void autoOpenCashDrawerIfEligible('paid', paymentMethodDetail, appSettings);
+      }
       const result = await updatePaymentStatus(orderId, newStatus, paymentMethodDetail);
       if (result.error) {
         Alert.alert('Error', result.error);
       } else {
-        if (newStatus === 'paid' && paymentMethodDetail?.trim().toLowerCase() === 'cash') {
-          void autoOpenCashDrawerIfEligible('paid', paymentMethodDetail, appSettings);
-        }
         await loadOrders();
         if (onOrderUpdated && result.data) {
           onOrderUpdated(result.data);

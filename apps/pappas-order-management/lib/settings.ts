@@ -448,7 +448,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
     }
 }
 
-export async function saveAppSettings(settings: AppSettings): Promise<void> {
+export async function saveAppSettings(settings: AppSettings): Promise<AppSettings> {
     const diagnosticSettings = normalizeDiagnosticSettings(settings);
     const instoreCustomerReceiptSettings = normalizeInstoreCustomerReceiptSettings(settings);
     const instoreInstantTicketSettings = normalizeInstoreInstantTicketSettings(settings);
@@ -504,4 +504,5 @@ export async function saveAppSettings(settings: AppSettings): Promise<void> {
 
     // Notify in-app listeners so other screens (e.g. Orders) immediately react.
     notifySettingsChanged(normalized);
+    return normalized;
 }

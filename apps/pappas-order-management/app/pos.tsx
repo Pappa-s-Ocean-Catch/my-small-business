@@ -34,7 +34,7 @@ import {
 import { formatKitchenSectionValue, getOrderNotes, getOrderOptions, isScheduledPreOrder } from '../utils/orderUtils';
 import { formatSmartpayError, isSmartpayPaired, processSmartpayCardPayment } from '../lib/smartpay';
 import { resolveCashDrawerPrinter } from '../lib/cash-drawer';
-import { autoOpenCashDrawerIfEligible, openConfiguredCashDrawer } from '../lib/cash-drawer-dispatch';
+import { openConfiguredCashDrawer } from '../lib/cash-drawer-dispatch';
 import { formatPrinterError } from '../lib/escpos-printer';
 import {
   getEditedOrderPaymentAction,
@@ -274,8 +274,8 @@ export default function PosScreen() {
   const insets = useSafeAreaInsets();
   const workspaceBase = getPosWorkspaceLayout(width, fontScale);
   const workspace = workspaceBase;
-  const params = useLocalSearchParams<{ 
-    orderId?: string | string[]; 
+  const params = useLocalSearchParams<{
+    orderId?: string | string[];
     incomingCallPhone?: string | string[];
     incomingCallName?: string | string[];
     incomingCallCustomerId?: string | string[];
@@ -1006,7 +1006,7 @@ export default function PosScreen() {
     const phoneParam = Array.isArray(params.incomingCallPhone) ? params.incomingCallPhone[0] : params.incomingCallPhone;
     const nameParam = Array.isArray(params.incomingCallName) ? params.incomingCallName[0] : params.incomingCallName;
     const customerIdParam = Array.isArray(params.incomingCallCustomerId) ? params.incomingCallCustomerId[0] : params.incomingCallCustomerId;
-    
+
     if (phoneParam) {
       const normalizedIncomingPhone = normalizeAuPhone(phoneParam);
       setCustomerPhone(normalizedIncomingPhone);
@@ -1014,14 +1014,14 @@ export default function PosScreen() {
         setCustomerName(nameParam);
       }
       if (customerIdParam) {
-        setSelectedCustomer({ 
-          id: customerIdParam, 
-          phone: normalizedIncomingPhone, 
-          name: nameParam || 'Unknown' 
+        setSelectedCustomer({
+          id: customerIdParam,
+          phone: normalizedIncomingPhone,
+          name: nameParam || 'Unknown'
         } as Customer);
         setCustomerLookupStatus('found');
       }
-      
+
       // Clear the param so it doesn't re-trigger if we clear customer manually
       router.setParams({ incomingCallPhone: '', incomingCallName: '', incomingCallCustomerId: '' });
     }
@@ -1725,136 +1725,133 @@ export default function PosScreen() {
 
     setCreatingOrder(true);
     try {
-    const pickupAt = isPreOrder
-      ? (scheduledPickupAt.getTime() > Date.now() ? scheduledPickupAt : defaultPickupTime())
-      : null;
-    let customerId = editingOrder?.user_id ?? null;
-    if (phone) {
-      const { data: customer, error: customerError } = await createCustomerIfNotExists(phone, name);
-      if (customerError) {
-        Alert.alert('Customer', customerError);
-        return;
+      const pickupAt = isPreOrder
+        ? (scheduledPickupAt.getTime() > Date.now() ? scheduledPickupAt : defaultPickupTime())
+        : null;
+      let customerId = editingOrder?.user_id ?? null;
+      if (phone) {
+        const { data: customer, error: customerError } = await createCustomerIfNotExists(phone, name);
+        if (customerError) {
+          Alert.alert('Customer', customerError);
+          return;
+        }
+        customerId = customer?.id ?? null;
       }
-      customerId = customer?.id ?? null;
-    }
 
-    const paymentStatus: PaymentStatus = finalPaymentChoice === 'no_pay' ? 'pending' : 'paid';
-    const existingPaymentDetail = editingOrder?.payment_method_detail ?? null;
-    const shouldKeepExistingSmartpay =
-      isEditingExistingOrder &&
-      finalPaymentChoice === 'card' &&
-      existingPaymentDetail?.toLowerCase() === 'smartpay';
-    const paymentMethodDetail =
-      finalPaymentChoice === 'smartpay' ? 'SmartPay' :
-        shouldKeepExistingSmartpay ? existingPaymentDetail :
-          finalPaymentChoice === 'card' ? 'Card' :
-            finalPaymentChoice === 'cash' ? 'Cash' :
-              null;
+      const paymentStatus: PaymentStatus = finalPaymentChoice === 'no_pay' ? 'pending' : 'paid';
+      const existingPaymentDetail = editingOrder?.payment_method_detail ?? null;
+      const shouldKeepExistingSmartpay =
+        isEditingExistingOrder &&
+        finalPaymentChoice === 'card' &&
+        existingPaymentDetail?.toLowerCase() === 'smartpay';
+      const paymentMethodDetail =
+        finalPaymentChoice === 'smartpay' ? 'SmartPay' :
+          shouldKeepExistingSmartpay ? existingPaymentDetail :
+            finalPaymentChoice === 'card' ? 'Card' :
+              finalPaymentChoice === 'cash' ? 'Cash' :
+                null;
 
-    const orderPayload = {
-      user_id: customerId,
-      customer_email: '',
-      customer_phone: phone,
-      customer_name: name || null,
-      payment_method: 'store',
-      order_channel: 'phone_pickup',
-      payment_method_detail: paymentMethodDetail,
-      order_type: 'pickup',
-      payment_status: paymentStatus,
-      order_status: 'confirmed',
-      subtotal: totals.subtotal,
-      tax: totals.tax,
-      delivery_fee: 0,
-      service_fee: 0,
-      promotion_discount: discountAmount + freeItemDiscountAmount,
-      promotions_applied: promotionsApplied,
-      coupon_code: discountConfig.kind === 'coupon' ? discountConfig.code : null,
-      coupon_discount: discountConfig.kind === 'coupon' ? discountAmount : 0,
-      total: totals.total,
-      reward_points_used: rewardPointsToUse || null,
-      reward_points_value: rewardPointsValue || null,
-      order_options: orderOptions,
-      special_instructions: orderSpecialInstructions,
-      delivery_address_id: null,
-      delivery_address_line1: null,
-      delivery_address_line2: null,
-      delivery_city: null,
-      delivery_state: null,
-      delivery_postcode: null,
-      delivery_country: null,
-      delivery_latitude: null,
-      delivery_longitude: null,
-      delivery_quote_id: null,
-      delivery_quote_amount: null,
-      delivery_quote_currency: null,
-      delivery_partner_name: null,
-      delivery_quote_expires_at: null,
-      delivery_eta_minutes: null,
-      delivery_provider_id: null,
-      delivery_status: null,
-      delivery_tracking_url: null,
-      delivery_driver_name: null,
-      delivery_driver_phone: null,
-      delivery_driver_pin: null,
-      delivery_vehicle_info: null,
-      delivery_instructions: null,
-      scheduled_pickup_at: pickupAt ? pickupAt.toISOString() : null,
-    } as any;
-
-    const result = orderId
-      ? await updatePosOrder(orderId, cartItems.map(({ pos_updated_at, pos_group_name, ...item }) => ({
-        ...item,
-        product_name: getPosCartItemDisplayName(item),
-      })), totals, {
+      const orderPayload = {
         user_id: customerId,
-        customer_phone: phone || (editingOrder?.customer_phone ? normalizeAuPhone(editingOrder.customer_phone) : ''),
-        customer_name: name || editingOrder?.customer_name || null,
-        payment_method: finalPaymentChoice === 'no_pay' ? (editingOrder?.payment_method ?? 'store') : 'store',
-        order_channel: editingOrder?.order_channel ?? 'phone_pickup',
-        ...getEditedPosOrderPaymentUpdate(
-          editingOrder?.order_status ?? 'pending',
-          paymentStatus,
-          paymentMethodDetail,
-        ),
-        order_options: orderOptions,
-        special_instructions: orderSpecialInstructions,
-        scheduled_pickup_at: pickupAt ? pickupAt.toISOString() : null,
+        customer_email: '',
+        customer_phone: phone,
+        customer_name: name || null,
+        payment_method: 'store',
+        order_channel: 'phone_pickup',
+        payment_method_detail: paymentMethodDetail,
+        order_type: 'pickup',
+        payment_status: paymentStatus,
+        order_status: 'confirmed',
+        subtotal: totals.subtotal,
+        tax: totals.tax,
+        delivery_fee: 0,
+        service_fee: 0,
         promotion_discount: discountAmount + freeItemDiscountAmount,
         promotions_applied: promotionsApplied,
         coupon_code: discountConfig.kind === 'coupon' ? discountConfig.code : null,
         coupon_discount: discountConfig.kind === 'coupon' ? discountAmount : 0,
+        total: totals.total,
         reward_points_used: rewardPointsToUse || null,
         reward_points_value: rewardPointsValue || null,
-      })
-      : await savePosOrder(orderPayload, cartItems.map(({ pos_updated_at, pos_group_name, ...item }) => ({
-        ...item,
-        product_name: getPosCartItemDisplayName(item),
-      })));
+        order_options: orderOptions,
+        special_instructions: orderSpecialInstructions,
+        delivery_address_id: null,
+        delivery_address_line1: null,
+        delivery_address_line2: null,
+        delivery_city: null,
+        delivery_state: null,
+        delivery_postcode: null,
+        delivery_country: null,
+        delivery_latitude: null,
+        delivery_longitude: null,
+        delivery_quote_id: null,
+        delivery_quote_amount: null,
+        delivery_quote_currency: null,
+        delivery_partner_name: null,
+        delivery_quote_expires_at: null,
+        delivery_eta_minutes: null,
+        delivery_provider_id: null,
+        delivery_status: null,
+        delivery_tracking_url: null,
+        delivery_driver_name: null,
+        delivery_driver_phone: null,
+        delivery_driver_pin: null,
+        delivery_vehicle_info: null,
+        delivery_instructions: null,
+        scheduled_pickup_at: pickupAt ? pickupAt.toISOString() : null,
+      } as any;
 
-    if (result.error) {
-      Alert.alert('Checkout', result.error);
-      return;
-    }
-    if (result.data?.id) {
-      const savedOrderId = result.data.id;
-      const failures = await runPosPostSaveMutations({
-        coupon: discountConfig.kind === 'coupon' && discountConfig.couponId ? async () => {
-          const redemption = await recordCouponRedemption({ couponId: discountConfig.couponId, orderId: savedOrderId, userId: customerId || null });
-          if (!redemption.success) throw new Error(redemption.error || 'Coupon redemption failed');
-        } : undefined,
-        rewards: async () => await applyRewardPointsForSavedOrder(savedOrderId, customerId),
-      });
-      if (failures.length) Alert.alert('Order saved', `Some post-save updates failed: ${failures.join('; ')}`);
-    }
-    invalidateTopSellers();
-    if (paymentStatus === 'paid' && paymentMethodDetail === 'Cash') {
-      void autoOpenCashDrawerIfEligible(paymentStatus, paymentMethodDetail, appSettings);
-    }
-    if (isEditingExistingOrder) {
-      await queryClient.refetchQueries({ queryKey: LIVE_ORDERS_QUERY_KEY });
-    }
-    await clearMirrorAfterCheckout();
-    leaveAfterSave();
+      const result = orderId
+        ? await updatePosOrder(orderId, cartItems.map(({ pos_updated_at, pos_group_name, ...item }) => ({
+          ...item,
+          product_name: getPosCartItemDisplayName(item),
+        })), totals, {
+          user_id: customerId,
+          customer_phone: phone || (editingOrder?.customer_phone ? normalizeAuPhone(editingOrder.customer_phone) : ''),
+          customer_name: name || editingOrder?.customer_name || null,
+          payment_method: finalPaymentChoice === 'no_pay' ? (editingOrder?.payment_method ?? 'store') : 'store',
+          order_channel: editingOrder?.order_channel ?? 'phone_pickup',
+          ...getEditedPosOrderPaymentUpdate(
+            editingOrder?.order_status ?? 'pending',
+            paymentStatus,
+            paymentMethodDetail,
+          ),
+          order_options: orderOptions,
+          special_instructions: orderSpecialInstructions,
+          scheduled_pickup_at: pickupAt ? pickupAt.toISOString() : null,
+          promotion_discount: discountAmount + freeItemDiscountAmount,
+          promotions_applied: promotionsApplied,
+          coupon_code: discountConfig.kind === 'coupon' ? discountConfig.code : null,
+          coupon_discount: discountConfig.kind === 'coupon' ? discountAmount : 0,
+          reward_points_used: rewardPointsToUse || null,
+          reward_points_value: rewardPointsValue || null,
+        })
+        : await savePosOrder(orderPayload, cartItems.map(({ pos_updated_at, pos_group_name, ...item }) => ({
+          ...item,
+          product_name: getPosCartItemDisplayName(item),
+        })));
+
+      if (result.error) {
+        Alert.alert('Checkout', result.error);
+        return;
+      }
+      if (result.data?.id) {
+        const savedOrderId = result.data.id;
+        const failures = await runPosPostSaveMutations({
+          coupon: discountConfig.kind === 'coupon' && discountConfig.couponId ? async () => {
+            const redemption = await recordCouponRedemption({ couponId: discountConfig.couponId, orderId: savedOrderId, userId: customerId || null });
+            if (!redemption.success) throw new Error(redemption.error || 'Coupon redemption failed');
+          } : undefined,
+          rewards: async () => await applyRewardPointsForSavedOrder(savedOrderId, customerId),
+        });
+        if (failures.length) Alert.alert('Order saved', `Some post-save updates failed: ${failures.join('; ')}`);
+      }
+      invalidateTopSellers();
+      if (isEditingExistingOrder) {
+        await queryClient.refetchQueries({ queryKey: LIVE_ORDERS_QUERY_KEY });
+      }
+      await clearMirrorAfterCheckout();
+      leaveAfterSave();
     } catch (error) {
       console.error('Checkout failed', error);
       Alert.alert('Checkout', error instanceof Error ? error.message : 'Failed to complete checkout.');
@@ -2092,9 +2089,6 @@ export default function PosScreen() {
         };
 
         cashTenderConfirmedRef.current = false;
-        if (pendingPaymentPlan.detail === 'Cash') {
-          void autoOpenCashDrawerIfEligible('paid', 'Cash', appSettings);
-        }
         await applyRewardPointsForSavedOrder(
           completedOrder.id,
           completedOrder.user_id,
@@ -2118,123 +2112,119 @@ export default function PosScreen() {
 
     setCreatingOrder(true);
     try {
-    const phone = customerPhone.trim() ? normalizeAuPhone(customerPhone) : '';
-    const name = customerName.trim();
-    let customerId: string | null = null;
-    let customerEmail = '';
+      const phone = customerPhone.trim() ? normalizeAuPhone(customerPhone) : '';
+      const name = customerName.trim();
+      let customerId: string | null = null;
+      let customerEmail = '';
 
-    if (phone) {
-      const { data: customer, error: customerError } = await createCustomerIfNotExists(phone, name);
-      if (customerError) {
-        Alert.alert('Customer', customerError);
+      if (phone) {
+        const { data: customer, error: customerError } = await createCustomerIfNotExists(phone, name);
+        if (customerError) {
+          Alert.alert('Customer', customerError);
+          return;
+        }
+        customerId = customer?.id ?? null;
+        customerEmail = customer?.email ?? '';
+      }
+
+      const paymentStatus: PaymentStatus = payment === 'unpaid' ? 'pending' : 'paid';
+      const paymentMethodDetail =
+        payment === 'card' ? 'Card' :
+          payment === 'cash' ? 'Cash' :
+            null;
+
+      const orderPayload = {
+        user_id: customerId,
+        customer_email: customerEmail,
+        customer_phone: phone,
+        customer_name: name || 'INSTORE',
+        payment_method: 'store',
+        order_channel: 'instore',
+        payment_method_detail: paymentMethodDetail,
+        order_type: 'pickup',
+        payment_status: paymentStatus,
+        order_status: 'confirmed',
+        subtotal: totals.subtotal,
+        tax: totals.tax,
+        delivery_fee: 0,
+        service_fee: 0,
+        promotion_discount: discountAmount + freeItemDiscountAmount,
+        promotions_applied: promotionsApplied,
+        coupon_code: discountConfig.kind === 'coupon' ? discountConfig.code : null,
+        coupon_discount: discountConfig.kind === 'coupon' ? discountAmount : 0,
+        total: totals.total,
+        reward_points_used: rewardPointsToUse || null,
+        reward_points_value: rewardPointsValue || null,
+        order_options: orderOptions,
+        special_instructions: orderSpecialInstructions,
+        delivery_address_id: null,
+        delivery_address_line1: null,
+        delivery_address_line2: null,
+        delivery_city: null,
+        delivery_state: null,
+        delivery_postcode: null,
+        delivery_country: null,
+        delivery_latitude: null,
+        delivery_longitude: null,
+        delivery_quote_id: null,
+        delivery_quote_amount: null,
+        delivery_quote_currency: null,
+        delivery_partner_name: null,
+        delivery_quote_expires_at: null,
+        delivery_eta_minutes: null,
+        delivery_provider_id: null,
+        delivery_status: null,
+        delivery_tracking_url: null,
+        delivery_driver_name: null,
+        delivery_driver_phone: null,
+        delivery_driver_pin: null,
+        delivery_vehicle_info: null,
+        delivery_instructions: null,
+        scheduled_pickup_at: null,
+      } as any;
+
+      const result = await savePosOrder(orderPayload, cartItems.map(({ pos_updated_at, pos_group_name, ...item }) => ({
+        ...item,
+        product_name: getPosCartItemDisplayName(item),
+      })));
+
+      if (result.error || !result.data?.id) {
+        Alert.alert('Instore Order', result.error || 'Failed to create in-store order.');
         return;
       }
-      customerId = customer?.id ?? null;
-      customerEmail = customer?.email ?? '';
-    }
 
-    const paymentStatus: PaymentStatus = payment === 'unpaid' ? 'pending' : 'paid';
-    const paymentMethodDetail =
-      payment === 'card' ? 'Card' :
-        payment === 'cash' ? 'Cash' :
-          null;
+      const postSave = runPosPostSaveMutations({
+        coupon: discountConfig.kind === 'coupon' && discountConfig.couponId ? async () => {
+          const redemption = await recordCouponRedemption({ couponId: discountConfig.couponId, orderId: result.data!.id, userId: customerId || null });
+          if (!redemption.success) throw new Error(redemption.error || 'Coupon redemption failed');
+        } : undefined,
+        rewards: () => applyRewardPointsForSavedOrder(result.data!.id, customerId),
+      });
 
-    const orderPayload = {
-      user_id: customerId,
-      customer_email: customerEmail,
-      customer_phone: phone,
-      customer_name: name || 'INSTORE',
-      payment_method: 'store',
-      order_channel: 'instore',
-      payment_method_detail: paymentMethodDetail,
-      order_type: 'pickup',
-      payment_status: paymentStatus,
-      order_status: 'confirmed',
-      subtotal: totals.subtotal,
-      tax: totals.tax,
-      delivery_fee: 0,
-      service_fee: 0,
-      promotion_discount: discountAmount + freeItemDiscountAmount,
-      promotions_applied: promotionsApplied,
-      coupon_code: discountConfig.kind === 'coupon' ? discountConfig.code : null,
-      coupon_discount: discountConfig.kind === 'coupon' ? discountAmount : 0,
-      total: totals.total,
-      reward_points_used: rewardPointsToUse || null,
-      reward_points_value: rewardPointsValue || null,
-      order_options: orderOptions,
-      special_instructions: orderSpecialInstructions,
-      delivery_address_id: null,
-      delivery_address_line1: null,
-      delivery_address_line2: null,
-      delivery_city: null,
-      delivery_state: null,
-      delivery_postcode: null,
-      delivery_country: null,
-      delivery_latitude: null,
-      delivery_longitude: null,
-      delivery_quote_id: null,
-      delivery_quote_amount: null,
-      delivery_quote_currency: null,
-      delivery_partner_name: null,
-      delivery_quote_expires_at: null,
-      delivery_eta_minutes: null,
-      delivery_provider_id: null,
-      delivery_status: null,
-      delivery_tracking_url: null,
-      delivery_driver_name: null,
-      delivery_driver_phone: null,
-      delivery_driver_pin: null,
-      delivery_vehicle_info: null,
-      delivery_instructions: null,
-      scheduled_pickup_at: null,
-    } as any;
-
-    const result = await savePosOrder(orderPayload, cartItems.map(({ pos_updated_at, pos_group_name, ...item }) => ({
-      ...item,
-      product_name: getPosCartItemDisplayName(item),
-    })));
-
-    if (result.error || !result.data?.id) {
-      Alert.alert('Instore Order', result.error || 'Failed to create in-store order.');
-      return;
-    }
-
-    if (paymentStatus === 'paid' && paymentMethodDetail === 'Cash') {
-      void autoOpenCashDrawerIfEligible(paymentStatus, paymentMethodDetail, appSettings);
-    }
-
-    const postSave = runPosPostSaveMutations({
-      coupon: discountConfig.kind === 'coupon' && discountConfig.couponId ? async () => {
-        const redemption = await recordCouponRedemption({ couponId: discountConfig.couponId, orderId: result.data!.id, userId: customerId || null });
-        if (!redemption.success) throw new Error(redemption.error || 'Coupon redemption failed');
-      } : undefined,
-      rewards: () => applyRewardPointsForSavedOrder(result.data!.id, customerId),
-    });
-
-    try {
-      if (paymentStatus === 'paid') {
-        if (appSettings?.instoreOrderAutoPrintEnabled !== false) {
-          await printInstoreInstantTicket(result.data);
+      try {
+        if (paymentStatus === 'paid') {
+          if (appSettings?.instoreOrderAutoPrintEnabled !== false) {
+            await printInstoreInstantTicket(result.data);
+          }
         }
-      }
-      const failures = await postSave;
-      if (failures.length) Alert.alert('Order saved', `Some post-save updates failed: ${failures.join('; ')}`);
-      if (paymentStatus === 'paid') {
-        if (appSettings?.instoreOrderAutoPrintEnabled !== false) {
-          await printInstoreCustomerReceipt(result.data);
+        const failures = await postSave;
+        if (failures.length) Alert.alert('Order saved', `Some post-save updates failed: ${failures.join('; ')}`);
+        if (paymentStatus === 'paid') {
+          if (appSettings?.instoreOrderAutoPrintEnabled !== false) {
+            await printInstoreCustomerReceipt(result.data);
+          }
         }
+      } catch (error) {
+        console.error('Instore checkout post-save work failed', error);
+        Alert.alert(
+          'Instore Order',
+          `Order #${result.data.order_number} was created, but post-save receipt work could not be completed.`,
+        );
       }
-    } catch (error) {
-      console.error('Instore checkout post-save work failed', error);
-      Alert.alert(
-        'Instore Order',
-        `Order #${result.data.order_number} was created, but post-save receipt work could not be completed.`,
-      );
-    }
-    invalidateTopSellers();
-    await clearMirrorAfterCheckout();
-    resetPosForNextOrder();
-    leaveAfterSave();
+      invalidateTopSellers();
+      await clearMirrorAfterCheckout();
+      resetPosForNextOrder();
+      leaveAfterSave();
     } catch (error) {
       console.error('Instore checkout failed', error);
       Alert.alert('Instore Order', error instanceof Error ? error.message : 'Failed to create in-store order.');
@@ -2893,21 +2883,21 @@ export default function PosScreen() {
           ) : (
             <View style={[styles.menuPane, styles.menuPaneCompact]}>
               <PosMenuPane
-                  quickItemNotes={quickItemNotes}
-                  layout={posLayout} layoutCategoryId={activeLayoutCategory?.categoryId}
+                quickItemNotes={quickItemNotes}
+                layout={posLayout} layoutCategoryId={activeLayoutCategory?.categoryId}
                 isPhoneLayout={isPhoneLayout}
                 onOpenCart={() => setPhoneViewTab('cart')}
                 menuLevel={menuLevel}
-                  groupQuery={groupQuery} onGroupQueryChange={setGroupQuery}
-                  productQuery={productQuery} onProductQueryChange={setProductQuery}
-                  groupScrollOffset={groupScrollOffset} groupColumns={gridColumns}
-                  getProductGroupName={(product) => categories.find((category) => category.id === product.sub_category_id || category.id === product.sale_category_id)?.name || 'Menu'}
-                  hasAddons={(productId) => Boolean(catalog?.customizableIds.has(productId))}
-                  itemFeedback={itemFeedback} hasEditorDraft={Boolean(selectedProduct)} onResumeDraft={() => setMenuLevel('addons')}
-                  editorQuantity={editorQuantity} onEditorQuantityChange={changeEditorQuantity}
-                  editorNote={editorNote} onEditorNoteChange={changeEditorNote}
-                  editorError={editorError} editingItem={Boolean(editingItemId)}
-                  onConfirmEditor={confirmEditor} onCancelEditor={cancelEditor}
+                groupQuery={groupQuery} onGroupQueryChange={setGroupQuery}
+                productQuery={productQuery} onProductQueryChange={setProductQuery}
+                groupScrollOffset={groupScrollOffset} groupColumns={gridColumns}
+                getProductGroupName={(product) => categories.find((category) => category.id === product.sub_category_id || category.id === product.sale_category_id)?.name || 'Menu'}
+                hasAddons={(productId) => Boolean(catalog?.customizableIds.has(productId))}
+                itemFeedback={itemFeedback} hasEditorDraft={Boolean(selectedProduct)} onResumeDraft={() => setMenuLevel('addons')}
+                editorQuantity={editorQuantity} onEditorQuantityChange={changeEditorQuantity}
+                editorNote={editorNote} onEditorNoteChange={changeEditorNote}
+                editorError={editorError} editingItem={Boolean(editingItemId)}
+                onConfirmEditor={confirmEditor} onCancelEditor={cancelEditor}
                 gridColumns={gridColumns}
                 quickListColumns={quickListColumns}
                 addonOptionWidth={addonOptionWidth}
@@ -3023,21 +3013,21 @@ export default function PosScreen() {
           <>
             <View style={[styles.menuPane, isCompactLayout ? styles.menuPaneCompact : null]}>
               <PosMenuPane
-                  quickItemNotes={quickItemNotes}
-                  layout={posLayout} layoutCategoryId={activeLayoutCategory?.categoryId}
+                quickItemNotes={quickItemNotes}
+                layout={posLayout} layoutCategoryId={activeLayoutCategory?.categoryId}
                 isPhoneLayout={isPhoneLayout}
                 onOpenCart={() => setPhoneViewTab('cart')}
                 menuLevel={menuLevel}
-                  groupQuery={groupQuery} onGroupQueryChange={setGroupQuery}
-                  productQuery={productQuery} onProductQueryChange={setProductQuery}
-                  groupScrollOffset={groupScrollOffset} groupColumns={gridColumns}
-                  getProductGroupName={(product) => categories.find((category) => category.id === product.sub_category_id || category.id === product.sale_category_id)?.name || 'Menu'}
-                  hasAddons={(productId) => Boolean(catalog?.customizableIds.has(productId))}
-                  itemFeedback={itemFeedback} hasEditorDraft={Boolean(selectedProduct)} onResumeDraft={() => setMenuLevel('addons')}
-                  editorQuantity={editorQuantity} onEditorQuantityChange={changeEditorQuantity}
-                  editorNote={editorNote} onEditorNoteChange={changeEditorNote}
-                  editorError={editorError} editingItem={Boolean(editingItemId)}
-                  onConfirmEditor={confirmEditor} onCancelEditor={cancelEditor}
+                groupQuery={groupQuery} onGroupQueryChange={setGroupQuery}
+                productQuery={productQuery} onProductQueryChange={setProductQuery}
+                groupScrollOffset={groupScrollOffset} groupColumns={gridColumns}
+                getProductGroupName={(product) => categories.find((category) => category.id === product.sub_category_id || category.id === product.sale_category_id)?.name || 'Menu'}
+                hasAddons={(productId) => Boolean(catalog?.customizableIds.has(productId))}
+                itemFeedback={itemFeedback} hasEditorDraft={Boolean(selectedProduct)} onResumeDraft={() => setMenuLevel('addons')}
+                editorQuantity={editorQuantity} onEditorQuantityChange={changeEditorQuantity}
+                editorNote={editorNote} onEditorNoteChange={changeEditorNote}
+                editorError={editorError} editingItem={Boolean(editingItemId)}
+                onConfirmEditor={confirmEditor} onCancelEditor={cancelEditor}
                 gridColumns={gridColumns}
                 quickListColumns={quickListColumns}
                 addonOptionWidth={addonOptionWidth}
@@ -3150,10 +3140,10 @@ export default function PosScreen() {
             </View>
 
             <PosCartPane
-                expandedReview={reviewingCart}
-                lockedItemId={selectedProduct ? editingItemId : null}
-                cartWidth={workspace.cartWidth}
-                getGroupName={(item) => item.pos_group_name || categories.find((category) => { const product = catalog?.productsById.get(item.product_id || ''); return category.id === product?.sale_category_id || category.id === product?.sub_category_id; })?.name || 'Menu'}
+              expandedReview={reviewingCart}
+              lockedItemId={selectedProduct ? editingItemId : null}
+              cartWidth={workspace.cartWidth}
+              getGroupName={(item) => item.pos_group_name || categories.find((category) => { const product = catalog?.productsById.get(item.product_id || ''); return category.id === product?.sale_category_id || category.id === product?.sub_category_id; })?.name || 'Menu'}
               isCompactLayout={isCompactLayout}
               isPhoneLayout={isPhoneLayout}
               onBackToMenu={() => setPhoneViewTab('menu')}
@@ -3192,10 +3182,10 @@ export default function PosScreen() {
       {isPhoneLayout && phoneViewTab === 'menu' && menuLevel !== 'checkout' && <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Open cart, ${cartItems.length} lines, $${totals.total.toFixed(2)}`} disabled={!cartItems.length} onPress={() => setPhoneViewTab('cart')} style={{ position: 'absolute', bottom: 12, left: 16, right: 16, backgroundColor: tokens.color.primary, opacity: cartItems.length ? 1 : 0.45, minHeight: 56, borderRadius: 10, padding: 16, flexDirection: 'row', justifyContent: 'space-between', zIndex: 2 }}><Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>{cartItems.length ? `Order · ${cartItems.reduce((n, i) => n + i.quantity, 0)} qty` : 'Order is empty'}</Text><Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>${totals.total.toFixed(2)} →</Text></TouchableOpacity>}
       <EditorSheet visible={clearDraftVisible} title="Clear this draft?" size="confirm" onDismiss={() => setClearDraftVisible(false)} footer={<><Button mode="outlined" onPress={() => setClearDraftVisible(false)}>Cancel</Button><Button mode="outlined" textColor={tokens.color.danger} onPress={clearDraft}>Clear draft</Button></>}><View style={{ alignItems: 'center', paddingVertical: 16, gap: 16 }}><Text style={{ fontSize: 28, color: tokens.color.primary }}>⚠</Text><Text style={{ color: tokens.color.muted, textAlign: 'center' }}>Remove all draft items from this local order? This cannot be undone.</Text></View></EditorSheet>
 
-        <PosSearchSheet layout={posLayout} visible={searchVisible} onClose={() => setSearchVisible(false)} query={searchQuery} onQueryChange={setSearchQuery} groups={layoutTopLevelCategories} products={searchResults} onGroup={(id) => { setSearchVisible(false); openCategory(id); }} onProduct={(product) => void quickAddProduct(product)} quantity={quickQuantityForProduct} hasAddons={(id) => !!catalog?.customizableIds.has(id)} groupName={(product) => categories.find((category) => category.id === product.sale_category_id || category.id === product.sub_category_id)?.name || 'Menu'} accent={(id) => productButtonColor(id) || tokens.color.primary} feedback={itemFeedback} />
-        <PosDialogs
-          cashTenderMode={cashTenderMode}
-          total={pendingInstoreSmartpayOrder?.total ?? totals.total}
+      <PosSearchSheet layout={posLayout} visible={searchVisible} onClose={() => setSearchVisible(false)} query={searchQuery} onQueryChange={setSearchQuery} groups={layoutTopLevelCategories} products={searchResults} onGroup={(id) => { setSearchVisible(false); openCategory(id); }} onProduct={(product) => void quickAddProduct(product)} quantity={quickQuantityForProduct} hasAddons={(id) => !!catalog?.customizableIds.has(id)} groupName={(product) => categories.find((category) => category.id === product.sale_category_id || category.id === product.sub_category_id)?.name || 'Menu'} accent={(id) => productButtonColor(id) || tokens.color.primary} feedback={itemFeedback} />
+      <PosDialogs
+        cashTenderMode={cashTenderMode}
+        total={pendingInstoreSmartpayOrder?.total ?? totals.total}
         onCancelCashTender={() => {
           cashTenderConfirmedRef.current = false;
           setCashTenderMode(null);

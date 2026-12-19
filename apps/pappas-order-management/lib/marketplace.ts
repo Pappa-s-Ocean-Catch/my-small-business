@@ -3,6 +3,11 @@ import { supabase } from './supabase';
 import { invalidateLocalMarketplaceSession } from './marketplace-local-session';
 import { getApiUrl } from '@/utils/orderUtils';
 import { loadAppSettings } from './settings';
+import {
+  getMarketplaceProviderCustomServerUrl,
+  getMarketplaceProviderFetchMode,
+  resolveMarketplaceProviderApiUrl,
+} from './marketplace-auto-sync-settings';
 import { getLocalMarketplaceActiveOrders } from './marketplace-local-active';
 import { getLocalMarketplaceHistory, getLocalMarketplaceOrderDetail } from './marketplace-local-active';
 
@@ -151,8 +156,15 @@ async function getAccessToken() {
 }
 
 async function fetchMarketplaceCredentials<T>(provider: MarketplaceProvider, init?: RequestInit, endpoint = 'credentials'): Promise<T> {
+  const settings = await loadAppSettings();
+  const url = resolveMarketplaceProviderApiUrl(
+    provider,
+    `/api/marketplace/providers/${provider}/${endpoint}`,
+    settings,
+    getApiUrl,
+  );
   const token = await getAccessToken();
-  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/${endpoint}`), {
+  const response = await fetch(url, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -194,8 +206,15 @@ export async function syncMarketplaceLoginSession(provider: MarketplaceProvider,
 }
 
 export async function deleteMarketplaceCookies(provider: MarketplaceProvider) {
+  const settings = await loadAppSettings();
+  const url = resolveMarketplaceProviderApiUrl(
+    provider,
+    `/api/marketplace/providers/${provider}/credentials`,
+    settings,
+    getApiUrl,
+  );
   const token = await getAccessToken();
-  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/credentials`), {
+  const response = await fetch(url, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -206,6 +225,7 @@ export async function deleteMarketplaceCookies(provider: MarketplaceProvider) {
   if (!response.ok || !payload?.success) {
     throw new Error(payload?.error || 'Failed to clear marketplace cookies');
   }
+  invalidateLocalMarketplaceSession(provider);
 }
 
 export async function getMarketplaceHistory(
@@ -213,7 +233,8 @@ export async function getMarketplaceHistory(
   options?: { cursor?: string; dateRange?: MarketplaceHistoryDateRange; statuses?: string[]; mode?: 'history' | 'scheduled' }
 ) {
   const settings = await loadAppSettings();
-  if (settings.marketplaceFetchMode === 'local') {
+  const fetchMode = getMarketplaceProviderFetchMode(settings, provider);
+  if (fetchMode === 'local') {
     return getLocalMarketplaceHistory(provider, options) as Promise<MarketplaceHistoryResult>;
   }
   const token = await getAccessToken();
@@ -223,8 +244,14 @@ export async function getMarketplaceHistory(
   if (options?.statuses?.length) params.set('statuses', options.statuses.join(','));
   if (options?.mode) params.set('mode', options.mode);
   const suffix = params.toString() ? `?${params.toString()}` : '';
+  const url = resolveMarketplaceProviderApiUrl(
+    provider,
+    `/api/marketplace/providers/${provider}/history${suffix}`,
+    settings,
+    getApiUrl,
+  );
 
-  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/history${suffix}`), {
+  const response = await fetch(url, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -245,12 +272,16 @@ export async function getMarketplaceActiveOrders(
   source: 'marketplace-screen' | 'auto-sync' = 'marketplace-screen',
 ) {
   const settings = await loadAppSettings();
-  const fetchMode = settings.marketplaceFetchMode;
+  const fetchMode = getMarketplaceProviderFetchMode(settings, provider);
+  const customServerUrl = fetchMode === 'custom'
+    ? getMarketplaceProviderCustomServerUrl(settings, provider)
+    : undefined;
   console.info('[marketplace]', {
     provider,
     operation: 'active-request',
     source,
     fetchMode,
+    ...(customServerUrl ? { customServerUrl } : {}),
   });
   if (fetchMode === 'local') {
     return getLocalMarketplaceActiveOrders(provider, cursor) as Promise<MarketplaceActiveResult>;
@@ -259,8 +290,14 @@ export async function getMarketplaceActiveOrders(
   const params = new URLSearchParams();
   if (cursor) params.set('cursor', cursor);
   const suffix = params.toString() ? `?${params.toString()}` : '';
+  const url = resolveMarketplaceProviderApiUrl(
+    provider,
+    `/api/marketplace/providers/${provider}/active${suffix}`,
+    settings,
+    getApiUrl,
+  );
 
-  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/active${suffix}`), {
+  const response = await fetch(url, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -281,15 +318,22 @@ export async function getMarketplaceOrderDetail(
   options?: { mode?: MarketplaceOrderDetailMode }
 ) {
   const settings = await loadAppSettings();
-  if (settings.marketplaceFetchMode === 'local') {
+  const fetchMode = getMarketplaceProviderFetchMode(settings, provider);
+  if (fetchMode === 'local') {
     return getLocalMarketplaceOrderDetail(provider, workflowUuid, options) as Promise<MarketplaceOrderDetail>;
   }
   const token = await getAccessToken();
   const params = new URLSearchParams();
   if (options?.mode) params.set('mode', options.mode);
   const suffix = params.toString() ? `?${params.toString()}` : '';
+  const url = resolveMarketplaceProviderApiUrl(
+    provider,
+    `/api/marketplace/providers/${provider}/orders/${workflowUuid}${suffix}`,
+    settings,
+    getApiUrl,
+  );
 
-  const response = await fetch(getApiUrl(`/api/marketplace/providers/${provider}/orders/${workflowUuid}${suffix}`), {
+  const response = await fetch(url, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${token}`,

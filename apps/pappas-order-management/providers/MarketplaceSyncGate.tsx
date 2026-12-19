@@ -20,10 +20,14 @@ export function MarketplaceSyncGate({
       doorDash={{
         enabled: isReady && settings.marketplaceDoorDashSyncEnabled,
         intervalMs: settings.marketplaceDoorDashSyncIntervalSec * 1_000,
+        fetchMode: settings.marketplaceDoorDashFetchMode,
+        customServerUrl: settings.marketplaceDoorDashCustomServerUrl,
       }}
       uberEats={{
         enabled: isReady && settings.marketplaceUberSyncEnabled,
         intervalMs: settings.marketplaceUberSyncIntervalSec * 1_000,
+        fetchMode: settings.marketplaceUberFetchMode,
+        customServerUrl: settings.marketplaceUberCustomServerUrl,
       }}
       syncWindow={{
         startTime: settings.marketplaceSyncStartTime,

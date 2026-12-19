@@ -38,3 +38,9 @@ export async function autoOpenCashDrawerIfEligible(
     console.warn('[CashDrawer] Failed to auto-open cash drawer:', formatPrinterError(error));
   }
 }
+
+export async function autoOpenCashDrawerOnCashTender(
+  fallbackSettings?: AppSettings | null
+): Promise<void> {
+  await autoOpenCashDrawerIfEligible('paid', 'Cash', fallbackSettings);
+}

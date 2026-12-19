@@ -17,6 +17,7 @@ import { CustomerModal } from '../components/CustomerModal';
 import { OrderDetailModal } from '../components/OrderDetailModal';
 import { getNextQuickAction } from '../utils/orderUtils';
 import { enqueuePreparedPrintJobs, waitForPrintJobs } from '../lib/print-queue';
+import { autoOpenCashDrawerIfEligible } from '../lib/cash-drawer-dispatch';
 
 const CLOSED_ORDER_STATUSES: OrderStatus[] = ['completed', 'cancelled'];
 
@@ -133,6 +134,9 @@ export function OrderDetailController({ orderId, onClose, renderInModal = true }
   };
 
   const completeOrderWithPayment = async (selectedOrder: Order, paymentMethodDetail: 'Card' | 'Cash') => {
+    if (paymentMethodDetail === 'Cash') {
+      void autoOpenCashDrawerIfEligible('paid', 'Cash');
+    }
     const result = await updateOrderStatus(selectedOrder.id, 'completed', 'paid', paymentMethodDetail);
     processUpdateResult(result, { closeOnStatuses: CLOSED_ORDER_STATUSES });
   };
@@ -144,6 +148,9 @@ export function OrderDetailController({ orderId, onClose, renderInModal = true }
   ) => {
     try {
       setUpdatingStatus(targetOrderId);
+      if (newStatus === 'paid' && paymentMethodDetail?.trim().toLowerCase() === 'cash') {
+        void autoOpenCashDrawerIfEligible('paid', paymentMethodDetail);
+      }
       const result = await updatePaymentStatus(targetOrderId, newStatus, paymentMethodDetail);
       processUpdateResult(result);
     } catch (error) {
