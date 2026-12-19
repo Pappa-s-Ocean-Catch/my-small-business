@@ -1,25 +1,6 @@
-import { spawn } from 'node:child_process';
+import { createDevProcessGroup } from './dev-process-group.mjs';
 
-function runProcess(command, args, options = {}) {
-  const child = spawn(command, args, {
-    stdio: 'inherit',
-    shell: false,
-    ...options,
-  });
-
-  child.on('exit', (code, signal) => {
-    if (signal) {
-      process.kill(process.pid, signal);
-      return;
-    }
-
-    if (code && code !== 0) {
-      process.exit(code);
-    }
-  });
-
-  return child;
-}
+const { runProcess, shutdown } = createDevProcessGroup();
 
 const isWindows = process.platform === 'win32';
 const pnpmCommand = isWindows ? 'pnpm.cmd' : 'pnpm';
@@ -29,11 +10,11 @@ const pnpmArgs = apiOnly
   ? ['--filter', 'api', 'dev']
   : ['--filter', 'web', '--filter', 'web-portal', '--filter', 'api', '--parallel', 'dev'];
 
-const apps = runProcess(pnpmCommand, pnpmArgs, {
+runProcess(pnpmCommand, pnpmArgs, {
   env: process.env,
 });
 
-const proxy = runProcess('node', ['scripts/http-to-https-proxy.mjs'], {
+runProcess('node', ['scripts/http-to-https-proxy.mjs'], {
   env: {
     ...process.env,
     NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED || '0',
@@ -42,10 +23,7 @@ const proxy = runProcess('node', ['scripts/http-to-https-proxy.mjs'], {
   },
 });
 
-function shutdown(signal) {
-  apps.kill(signal);
-  proxy.kill(signal);
-}
+runProcess('node', ['scripts/request-dump-service.mjs'], { env: process.env });
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

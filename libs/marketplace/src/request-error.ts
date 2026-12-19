@@ -2,8 +2,11 @@ export type MarketplaceDiagnostics = {
   request: {
     method: string;
     url: string;
+    originalUrl?: string;
     cookiePresent: boolean;
     ddAttKeyPresent: boolean;
+    /** Included only in admin-facing failure diagnostics. */
+    ddAttKey?: string | null;
     body: Record<string, string | number | number[]>;
   };
   response?: {
@@ -11,6 +14,7 @@ export type MarketplaceDiagnostics = {
     category: string;
     contentType: string | null;
     requestId: string | null;
+    requestDumpId?: string | null;
     cloudflareRay: string | null;
     bodyFields: string[];
     reason: string | null;
@@ -43,7 +47,12 @@ export function marketplaceDiagnostics(url: string, init: RequestInit, response?
   } catch { /* Never include an unparsed request body. */ }
   let safeUrl = '[invalid URL]';
   try { const parsed = new URL(url); safeUrl = `${parsed.origin}${parsed.pathname}`; } catch { /* Keep safe fallback. */ }
-  const diagnostic: MarketplaceDiagnostics = { request: { method: init.method || 'GET', url: safeUrl, cookiePresent: headers.has('cookie'), ddAttKeyPresent: headers.has('dd-att-key'), body } };
+  const originalUrl = safeUrl;
+  const effectiveUrl = response?.url || response?.headers.get('x-request-dump-url');
+  if (effectiveUrl) {
+    try { const parsed = new URL(effectiveUrl); safeUrl = `${parsed.origin}${parsed.pathname}`; } catch { /* Keep the original URL if the transport supplies an invalid URL. */ }
+  }
+  const diagnostic: MarketplaceDiagnostics = { request: { method: init.method || 'GET', url: safeUrl, ...(safeUrl !== originalUrl ? { originalUrl } : {}), cookiePresent: headers.has('cookie'), ddAttKeyPresent: headers.has('dd-att-key'), ddAttKey: headers.get('dd-att-key'), body } };
   if (response) {
     const raw = JSON.stringify(payload ?? '').toLowerCase();
     const reason = /expired/.test(raw) ? 'Session expired'
@@ -55,6 +64,7 @@ export function marketplaceDiagnostics(url: string, init: RequestInit, response?
       status: response.status, category,
       contentType: response.headers.get('content-type'),
       requestId: response.headers.get('x-request-id'),
+      requestDumpId: response.headers.get('x-request-dump-id'),
       cloudflareRay: response.headers.get('cf-ray'),
       bodyFields: payload && typeof payload === 'object' ? Object.keys(payload).filter((key) => knownFields.includes(key)) : [],
       reason,

@@ -166,6 +166,7 @@ async function fetchMarketplaceCredentials<T>(provider: MarketplaceProvider, ini
   const token = await getAccessToken();
   const response = await fetch(url, {
     ...init,
+    cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
@@ -182,6 +183,13 @@ async function fetchMarketplaceCredentials<T>(provider: MarketplaceProvider, ini
     throw new Error('Missing marketplace response data');
   }
 
+  if (endpoint === 'credentials' && (init?.method ?? 'GET') === 'GET') {
+    const status = payload.data as unknown as Partial<MarketplaceCredentialStatus>;
+    console.info('[marketplace-credentials] Loaded from server', {
+      provider, sourceUrl: url, updatedAt: status.updatedAt,
+      ddAttKeyLength: typeof status.providerConfig?.ddAttKey === 'string' ? status.providerConfig.ddAttKey.length : 0,
+    });
+  }
   return payload.data;
 }
 

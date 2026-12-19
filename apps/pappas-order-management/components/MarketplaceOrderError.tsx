@@ -14,7 +14,7 @@ export function MarketplaceOrderError({ error, admin, onRetry }: { error: unknow
     <Button mode="contained" icon="refresh" onPress={onRetry}>Retry</Button>
     {admin && failure.diagnostics && <>
       <Text style={styles.title}>Request and response details</Text>
-      <Text style={styles.hint}>Credentials and personal response data are excluded.</Text>
+      <Text style={styles.hint}>DD ATT Key is shown for admin debugging. Cookies and personal response data are excluded.</Text>
       <Text selectable accessibilityLabel="Marketplace request and response details" style={styles.diagnostics}>{JSON.stringify(failure.diagnostics, null, 2)}</Text>
     </>}
   </View>;

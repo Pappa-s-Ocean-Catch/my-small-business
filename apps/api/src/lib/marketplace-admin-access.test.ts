@@ -69,3 +69,9 @@ test('manual connection edits cannot overwrite credentials when fetching fails',
     assert.equal(state.writes, 0);
   } finally { state.validationFails = false; }
 });
+
+test('credential reads are marked no-store so restarting clients cannot reuse an HTTP-cached key', async () => {
+  state.role = 'admin'; state.authenticated = true;
+  const response = await credentialRoute.GET(request('GET'), context());
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});

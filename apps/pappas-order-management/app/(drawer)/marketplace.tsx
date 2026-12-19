@@ -166,6 +166,7 @@ export default function MarketplaceScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [connectionLoading, setConnectionLoading] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const initializedConnectionEditor = useRef<ProviderTab | null>(null);
   const editorLoginHandoff = useRef(createLoginModalHandoff(Platform.OS === 'ios')).current;
@@ -454,8 +455,30 @@ export default function MarketplaceScreen() {
     void Promise.all([loadStatuses(), loadHistory(), loadActiveOrders(), loadScheduledOrders(), loadMappings()]).finally(() => setRefreshing(false));
   };
 
+  const reloadSavedConnection = async (provider: ProviderTab, openEditor = false) => {
+    if (!canManageConnection || connectionLoading) return;
+    setConnectionLoading(true);
+    setProviderTab(provider);
+    try {
+      const status = await getMarketplaceCredentialStatus(provider);
+      invalidateLocalMarketplaceSession(provider);
+      setCredentialStatus((previous) => ({ ...previous, [provider]: status }));
+      setStatusErrors((previous) => ({ ...previous, [provider]: null }));
+      initializedConnectionEditor.current = provider;
+      setCookieInput('');
+      setBusinessIdInput(String(status.providerConfig.businessId ?? ''));
+      setStoreIdInput(String(status.providerConfig.storeId ?? ''));
+      setDdAttKeyInput(typeof status.providerConfig.ddAttKey === 'string' ? status.providerConfig.ddAttKey : '');
+      if (openEditor) setShowSettingsModal(true);
+    } catch (error) {
+      Alert.alert('Could not reload saved connection', error instanceof Error ? error.message : 'Check the configured API server and retry.');
+    } finally {
+      setConnectionLoading(false);
+    }
+  };
+
   const handleSaveCookies = async () => {
-    if (!canManageConnection) return;
+    if (!canManageConnection || connectionLoading) return;
     const nextCookies = cookieInput.trim();
     if (!nextCookies) return;
 
@@ -733,7 +756,7 @@ export default function MarketplaceScreen() {
               <Text style={{ color: t.color.muted, fontSize: 14 }}>{status.configured ? `Updated ${formatStatusDate(status.updatedAt)}` : provider === 'uber_eats' ? 'Connect your store to load marketplace orders.' : 'Manage connection and synchronisation.'}</Text>
               <Text style={{ color: t.color.muted, fontSize: 13 }}>Request mode: {formatMarketplaceFetchModeLabel(providerFetchMode, providerCustomUrl)}</Text>
               {providerStatusError ? <Text style={{ color: t.color.danger, fontSize: 13 }}>{providerStatusError}</Text> : null}
-              {canManageConnection ? <Button mode="outlined" disabled={loading} contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => { if (loading) return; setProviderTab(provider); setShowSettingsModal(true); }}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button> : <Text style={{ color: t.color.muted, fontSize: 14 }}>An admin manages this marketplace connection.</Text>}
+              {canManageConnection ? <Button mode="outlined" loading={connectionLoading && providerTab === provider} disabled={loading || connectionLoading} contentStyle={{ minHeight: 48 }} style={{ alignSelf: 'flex-start' }} onPress={() => void reloadSavedConnection(provider, true)}>{status.configured ? 'Connection settings' : 'Configure connection'}</Button> : <Text style={{ color: t.color.muted, fontSize: 14 }}>An admin manages this marketplace connection.</Text>}
             </Panel>;
           })}
         </View>
@@ -746,7 +769,7 @@ export default function MarketplaceScreen() {
             setListError(null);
             setProviderTab(value as ProviderTab);
           }}
-          buttons={PROVIDER_TAB_OPTIONS.map((button) => ({ ...button, label: PROVIDER_LABELS[button.value as ProviderTab] }))}
+          buttons={PROVIDER_TAB_OPTIONS.map((button) => ({ ...button, disabled: connectionLoading, label: PROVIDER_LABELS[button.value as ProviderTab] }))}
         />
 
         <View style={styles.tableSection}>
@@ -1166,12 +1189,13 @@ export default function MarketplaceScreen() {
           }}
         />}
 
-        <EditorSheet visible={canManageConnection && showSettingsModal} onDismissed={() => editorLoginHandoff.didDismiss()} title={`Connect ${providerLabel}`} pending={saving} dirty={!!cookieInput.trim() || businessIdInput !== String(currentStatus.providerConfig.businessId || '') || storeIdInput !== String(currentStatus.providerConfig.storeId || '') || ddAttKeyInput !== String(currentStatus.providerConfig.ddAttKey || '')} onDismiss={() => { setShowSettingsModal(false); setCookieInput(''); setBusinessIdInput(''); setStoreIdInput(''); setDdAttKeyInput(''); }} footer={(dismiss) => <>
-          <Button mode="outlined" onPress={dismiss} disabled={saving} contentStyle={{ minHeight: 48 }}>Cancel</Button>
-          {currentStatus.configured && <Button mode="outlined" onPress={() => void handleClearCookies()} disabled={saving} contentStyle={{ minHeight: 48 }}>Clear</Button>}
-          <Button mode="contained" onPress={() => void handleSaveCookies()} loading={saving} disabled={saving || !cookieInput.trim() || (isDoorDash && (!businessIdInput.trim() || !storeIdInput.trim()))} contentStyle={{ minHeight: 48 }}>Save connection</Button>
+        <EditorSheet visible={canManageConnection && showSettingsModal} onDismissed={() => editorLoginHandoff.didDismiss()} title={`Connect ${providerLabel}`} pending={saving || connectionLoading} dirty={!!cookieInput.trim() || businessIdInput !== String(currentStatus.providerConfig.businessId || '') || storeIdInput !== String(currentStatus.providerConfig.storeId || '') || ddAttKeyInput !== String(currentStatus.providerConfig.ddAttKey || '')} onDismiss={() => { setShowSettingsModal(false); setCookieInput(''); setBusinessIdInput(''); setStoreIdInput(''); setDdAttKeyInput(''); }} footer={(dismiss) => <>
+          <Button mode="outlined" onPress={dismiss} disabled={saving || connectionLoading} contentStyle={{ minHeight: 48 }}>Cancel</Button>
+          {currentStatus.configured && <Button mode="outlined" onPress={() => void handleClearCookies()} disabled={saving || connectionLoading} contentStyle={{ minHeight: 48 }}>Clear</Button>}
+          <Button mode="contained" onPress={() => void handleSaveCookies()} loading={saving} disabled={saving || connectionLoading || !cookieInput.trim() || (isDoorDash && (!businessIdInput.trim() || !storeIdInput.trim()))} contentStyle={{ minHeight: 48 }}>Save connection</Button>
         </>}>
-          <Button mode="contained" icon="login" disabled={saving || !canManageConnection} onPress={() => {
+          <Button mode="outlined" icon="refresh" loading={connectionLoading} disabled={saving || connectionLoading} onPress={() => void reloadSavedConnection(providerTab)}>Reload saved connection</Button>
+          <Button mode="contained" icon="login" disabled={saving || connectionLoading || !canManageConnection} onPress={() => {
             if (!canManageConnection) return;
             setLoginConfig({ ...currentStatus.providerConfig, ...(isDoorDash ? {
               businessId: businessIdInput.trim(), storeId: storeIdInput.trim(), ddAttKey: ddAttKeyInput,
@@ -1192,7 +1216,7 @@ export default function MarketplaceScreen() {
                   onChangeText={setBusinessIdInput}
                   keyboardType="numeric"
                   style={styles.doordashConfigInput}
-                  disabled={saving}
+                  disabled={saving || connectionLoading}
                 />
                 <FormField
                   mode="outlined"
@@ -1201,7 +1225,7 @@ export default function MarketplaceScreen() {
                   onChangeText={setStoreIdInput}
                   keyboardType="numeric"
                   style={styles.doordashConfigInput}
-                  disabled={saving}
+                  disabled={saving || connectionLoading}
                 />
               </View>
               <FormField
@@ -1216,7 +1240,7 @@ export default function MarketplaceScreen() {
                 value={ddAttKeyInput}
                 onChangeText={setDdAttKeyInput}
                 style={styles.cookieInput}
-                disabled={saving}
+                disabled={saving || connectionLoading}
               />
             </>
           ) : null}
@@ -1235,7 +1259,7 @@ export default function MarketplaceScreen() {
             multiline
             numberOfLines={8}
             style={styles.cookieInput}
-            disabled={saving}
+            disabled={saving || connectionLoading}
           />
 
           <Text style={styles.modalHint}>

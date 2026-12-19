@@ -25,13 +25,13 @@ type CookieStoreTransportInput = {
   onDiagnostic?: (event: { operation: 'native-cookie-seeded' | 'native-cookie-cleanup-failed'; host: string; cookies: number }) => void;
 };
 
-function parseCookieHeader(value: string) {
+function parseCookieHeader(value: string, secure: boolean) {
   return value.split(';').flatMap((part) => {
     const index = part.indexOf('=');
     if (index <= 0) return [];
     const name = part.slice(0, index).trim();
     const cookieValue = part.slice(index + 1).trim();
-    return name ? [{ name, value: cookieValue, path: '/', secure: true }] : [];
+    return name ? [{ name, value: cookieValue, path: '/', secure }] : [];
   });
 }
 
@@ -52,7 +52,7 @@ export function createMarketplaceCookieStoreTransport(input: CookieStoreTranspor
     const rawCookies = headers.get('cookie');
     if (!rawCookies) return input.fetch(url, init);
 
-    const cookies = parseCookieHeader(rawCookies);
+    const cookies = parseCookieHeader(rawCookies, new URL(url).protocol === 'https:');
     if (!cookies.length) return input.fetch(url, init);
 
     const existing = await input.cookieStore.getAsArray(url);

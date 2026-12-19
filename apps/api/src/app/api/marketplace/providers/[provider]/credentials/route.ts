@@ -26,7 +26,13 @@ export async function GET(request: Request, context: RouteContext) {
     }
 
     const status = await getMarketplaceCredentialStatus(provider);
-    return NextResponse.json({ success: true, data: status });
+    if (provider === 'doordash' && process.env.NODE_ENV === 'development') {
+      console.info('[marketplace-doordash] LOCAL DEBUG credentials API response', JSON.stringify({
+        updatedAt: status.updatedAt,
+        ddAttKey: status.providerConfig.ddAttKey ?? null,
+      }));
+    }
+    return NextResponse.json({ success: true, data: status }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json(
       { success: false, error: error instanceof Error ? error.message : 'Unexpected error' },

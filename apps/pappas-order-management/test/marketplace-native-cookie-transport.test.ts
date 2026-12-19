@@ -49,3 +49,23 @@ test('leaves requests without a Cookie header untouched', async () => {
   assert.equal(await response.text(), 'application/json');
   assert.equal(cookieStoreUsed, false);
 });
+
+test('HTTP dump requests seed cookies for HTTP and preserve the DD key at native fetch', async () => {
+  const seeded: Array<{ secure?: boolean }> = [];
+  const transport = createMarketplaceCookieStoreTransport({
+    cookieStore: {
+      getAsArray: async () => [],
+      set: async (_url, cookie) => { seeded.push(cookie); return true; },
+      clearByName: async () => true,
+    },
+    fetch: async (url, init) => {
+      assert.equal(url, 'http://10.0.2.2:3011/doordash/order-detail');
+      assert.equal(new Headers(init.headers).get('dd-att-key'), 'fixture-key');
+      assert.equal(new Headers(init.headers).has('cookie'), false);
+      return new Response('{}');
+    },
+  });
+  await transport({ url: 'http://10.0.2.2:3011/doordash/order-detail', init: { headers: { Cookie: 'sid=fixture', 'dd-att-key': 'fixture-key' } } });
+  assert.equal(seeded.length, 1);
+  assert.equal(seeded[0].secure, false);
+});

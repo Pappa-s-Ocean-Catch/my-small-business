@@ -45,8 +45,10 @@ test('staff see a friendly 401 and can retry; only admins see sanitized diagnost
     assert.equal(retries, 1);
     ui.rerender(React.createElement(MarketplaceOrderError, { error, admin: true, onRetry() {} }));
     assert.ok(ui.getByText('Request and response details'));
-    assert.doesNotMatch(ui.container.textContent, /secret-cookie|secret-key|private raw|private customer/);
+    assert.match(ui.container.textContent, /secret-key/);
+    assert.doesNotMatch(ui.container.textContent, /secret-cookie|private raw|private customer/);
     ui.rerender(React.createElement(MarketplaceOrderError, { error, admin: false, onRetry() {} }));
     assert.equal(ui.queryByText('Request and response details'), null);
+    assert.doesNotMatch(ui.container.textContent, /secret-key/);
   } finally { ui.unmount(); cleanup(); }
 });

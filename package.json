@@ -42,7 +42,8 @@
     "ocean-catch:prebuild:clean": "pnpm --filter pappas-ocean-catch exec expo prebuild --clean",
     "ocean-catch:run:android": "pnpm --filter pappas-ocean-catch exec expo run:android",
     "ocean-catch:run:ios": "pnpm --filter pappas-ocean-catch exec expo run:ios",
-    "ocean-catch:dev-client": "pnpm --filter pappas-ocean-catch exec expo start --dev-client"
+    "ocean-catch:dev-client": "pnpm --filter pappas-ocean-catch exec expo start --dev-client",
+    "dev:request-dump": "node scripts/request-dump-service.mjs"
   },
   "devDependencies": {
     "pnpm": "^9.0.0",

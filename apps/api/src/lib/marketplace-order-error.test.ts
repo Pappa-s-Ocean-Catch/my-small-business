@@ -47,8 +47,9 @@ test('admins get sanitized request and response metadata', async () => {
   const body = await (await GET(request(), context())).json();
   assert.equal(body.upstreamStatus, 401);
   assert.equal(body.diagnostics.request.method, 'POST');
+  assert.equal(body.diagnostics.request.ddAttKey, 'secret-key');
   assert.equal(body.diagnostics.response.requestId, 'request-123');
-  assert.doesNotMatch(JSON.stringify(body), /secret-cookie|secret-key|person@example.com|Raw private/);
+  assert.doesNotMatch(JSON.stringify(body), /secret-cookie|person@example.com|Raw private/);
 });
 test('unauthenticated users get no provider diagnostics and successful loads are unchanged', async () => {
   authenticated = false;
