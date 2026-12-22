@@ -11,6 +11,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   enable_online_payment: true,
   enable_instore_payment: true,
   enable_online_delivery: false,
+  show_opening_hours: true,
 };
 
 export interface UseFeatureFlagResult {

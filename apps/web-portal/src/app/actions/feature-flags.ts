@@ -7,6 +7,7 @@ export interface FeatureFlags {
   enable_online_payment: boolean;
   enable_instore_payment: boolean;
   enable_online_delivery: boolean;
+  show_opening_hours: boolean;
 }
 
 const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
@@ -14,6 +15,7 @@ const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   enable_online_payment: true,
   enable_instore_payment: true,
   enable_online_delivery: false,
+  show_opening_hours: true,
 };
 
 export async function getFeatureFlags(): Promise<FeatureFlags> {

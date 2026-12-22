@@ -8,7 +8,7 @@ import { toast } from 'react-toastify';
 import { getFeatureFlags, updateFeatureFlags, type FeatureFlags } from "@/app/actions/feature-flags";
 import { getRewardPointsSettings, updateRewardPointsSettings, type RewardPointsSettings } from "@/app/actions/reward-points";
 import type { StoreHours } from "@my-small-business/types";
-import { buildDefaultStoreHours } from "@/lib/store-hours";
+import { buildDefaultStoreHours, getCustomStoreHoursOverrides, isDateOverrideKey } from "@/lib/store-hours";
 
 type Defaults = {
   pay_rate: number;
@@ -47,6 +47,7 @@ export default function SettingsPage() {
     enable_online_payment: true,
     enable_instore_payment: true,
     enable_online_delivery: false,
+    show_opening_hours: true,
   });
   const [savingFlags, setSavingFlags] = useState(false);
   const [rewardPointsSettings, setRewardPointsSettings] = useState<RewardPointsSettings>({
@@ -56,9 +57,13 @@ export default function SettingsPage() {
   });
   const [savingRewardPoints, setSavingRewardPoints] = useState(false);
 
-  // Store hours: 0=Sunday .. 6=Saturday. null = closed that day.
+  // Store hours: 0=Sunday .. 6=Saturday, plus "YYYY-MM-DD" custom date overrides. null = closed.
   const [storeHours, setStoreHours] = useState<StoreHours>(() => buildDefaultStoreHours("10:00", "21:00"));
   const [savingStoreHours, setSavingStoreHours] = useState(false);
+  const [customDate, setCustomDate] = useState("");
+  const [customClosed, setCustomClosed] = useState(true);
+  const [customOpen, setCustomOpen] = useState("10:00");
+  const [customClose, setCustomClose] = useState("21:00");
 
   const load = async () => {
     const supabase = getSupabaseClient();
@@ -199,6 +204,7 @@ export default function SettingsPage() {
     setSavingStoreHours(true);
     try {
       await getSupabaseClient().from("settings").upsert({ key: "store_hours", value: storeHours }, { onConflict: "key" });
+      await updateFeatureFlags({ show_opening_hours: featureFlags.show_opening_hours });
       toast.success("Store hours saved successfully!");
     } catch (error) {
       console.error("Error saving store hours:", error);
@@ -212,11 +218,34 @@ export default function SettingsPage() {
     const first = storeHours["1"] ?? storeHours["0"];
     if (!first) return;
     const next: StoreHours = {};
+    for (const [k, v] of Object.entries(storeHours)) {
+      if (isDateOverrideKey(k)) next[k] = v;
+    }
     for (let i = 0; i <= 6; i++) {
       next[String(i)] = first;
     }
     setStoreHours(next);
     toast.success("Applied same hours to all days. Click Save to keep.");
+  };
+
+  const addOrUpdateCustomDate = () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(customDate)) {
+      toast.error("Please select a valid date.");
+      return;
+    }
+    setStoreHours((prev) => ({
+      ...prev,
+      [customDate]: customClosed ? null : { open: customOpen, close: customClose },
+    }));
+    toast.success(`Updated custom hours for ${customDate}. Click Save Store Hours to persist.`);
+  };
+
+  const removeCustomDate = (date: string) => {
+    setStoreHours((prev) => {
+      const next = { ...prev };
+      delete next[date];
+      return next;
+    });
   };
 
   const DAY_NAMES: { key: string; label: string }[] = [
@@ -389,6 +418,99 @@ export default function SettingsPage() {
                 Use same hours for all days
               </button>
             </div>
+
+            <label className="flex items-center gap-3 cursor-pointer pt-2">
+              <input
+                type="checkbox"
+                className="w-5 h-5 rounded border-gray-300 text-black focus:ring-black"
+                checked={featureFlags.show_opening_hours}
+                onChange={(e) => setFeatureFlags((prev) => ({ ...prev, show_opening_hours: e.target.checked }))}
+              />
+              <div className="flex-1">
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">Show opening hours on home page</span>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Toggle visibility of the Opening Hours section on the customer website home page
+                </p>
+              </div>
+            </label>
+
+            {/* Custom / Exceptional Dates */}
+            <div className="mt-4 pt-4 border-t border-gray-200 dark:border-neutral-800 grid gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Custom &amp; Holiday Hours (Exceptional Dates)</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Override the default weekly schedule for specific dates (e.g. public holidays or special closures).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="grid gap-1">
+                  <span className="text-xs text-gray-600 dark:text-gray-400">Date</span>
+                  <input
+                    type="date"
+                    className="h-9 rounded-lg border px-2 bg-white/80 dark:bg-neutral-900"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                  />
+                </label>
+                <label className="flex items-center gap-2 h-9 px-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 rounded border-gray-300 text-black focus:ring-black"
+                    checked={customClosed}
+                    onChange={(e) => setCustomClosed(e.target.checked)}
+                  />
+                  <span className="text-sm">Closed</span>
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-xs text-gray-600 dark:text-gray-400">Open</span>
+                  <input
+                    type="time"
+                    className="h-9 rounded-lg border px-2 bg-white/80 dark:bg-neutral-900 w-28"
+                    value={customOpen}
+                    disabled={customClosed}
+                    onChange={(e) => setCustomOpen(e.target.value)}
+                  />
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-xs text-gray-600 dark:text-gray-400">Close</span>
+                  <input
+                    type="time"
+                    className="h-9 rounded-lg border px-2 bg-white/80 dark:bg-neutral-900 w-28"
+                    value={customClose}
+                    disabled={customClosed}
+                    onChange={(e) => setCustomClose(e.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={addOrUpdateCustomDate}
+                  className="h-9 px-3 rounded-lg border border-gray-300 dark:border-neutral-600 text-sm font-medium"
+                >
+                  Add / Update Date
+                </button>
+              </div>
+              {getCustomStoreHoursOverrides(storeHours).length > 0 && (
+                <div className="grid gap-2 mt-2">
+                  {getCustomStoreHoursOverrides(storeHours).map(({ date, hours }) => (
+                    <div key={date} className="flex items-center justify-between rounded-lg border border-gray-200 dark:border-neutral-800 px-3 py-2 text-sm">
+                      <div>
+                        <span className="font-medium text-gray-900 dark:text-gray-100">{date}</span>
+                        <span className="ml-3 text-gray-600 dark:text-gray-400">
+                          {hours ? `${hours.open} – ${hours.close}` : "Closed"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeCustomDate(date)}
+                        className="text-xs text-red-600 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <button
             type="submit"
@@ -520,6 +642,21 @@ export default function SettingsPage() {
                   <span className="text-sm font-medium text-gray-900 dark:text-gray-100">Enable Online Delivery</span>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     Allow customers to place orders for delivery (future feature)
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="w-5 h-5 rounded border-gray-300 text-black focus:ring-black"
+                  checked={featureFlags.show_opening_hours}
+                  onChange={(e) => setFeatureFlags(prev => ({ ...prev, show_opening_hours: e.target.checked }))}
+                />
+                <div className="flex-1">
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">Show Opening Hours on Home Page</span>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Display the Opening Hours section on the customer website home page
                   </p>
                 </div>
               </label>

@@ -3,6 +3,59 @@ import type { StoreHours, StoreHoursDay } from '@my-small-business/types';
 const DEFAULT_OPEN = '10:00';
 const DEFAULT_CLOSE = '21:00';
 const DEFAULT_TZ = 'Australia/Melbourne';
+const DATE_OVERRIDE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Return true if key is a custom date override ("YYYY-MM-DD"). */
+export function isDateOverrideKey(key: string): boolean {
+  return DATE_OVERRIDE_RE.test(key);
+}
+
+/** Resolve effective hours for a specific calendar date ("YYYY-MM-DD") and weekday ("0"-"6"). */
+export function getStoreHoursForDate(
+  storeHours: StoreHours,
+  dateStr: string,
+  dayOfWeek: number
+): StoreHoursDay | null {
+  if (Object.prototype.hasOwnProperty.call(storeHours, dateStr)) {
+    return storeHours[dateStr] ?? null;
+  }
+  return storeHours[String(dayOfWeek)] ?? null;
+}
+
+/** Return sorted list of custom date overrides from StoreHours. */
+export function getCustomStoreHoursOverrides(
+  storeHours: StoreHours
+): Array<{ date: string; hours: StoreHoursDay | null }> {
+  return Object.keys(storeHours)
+    .filter(isDateOverrideKey)
+    .sort()
+    .map((date) => ({ date, hours: storeHours[date] ?? null }));
+}
+
+/** Format "HH:mm" as "h:mm AM/PM" for customer-facing display. */
+export function formatStoreHoursTime(time: string): string {
+  const [hStr, mStr] = time.split(':');
+  const h = Number(hStr ?? 0);
+  const m = Number(mStr ?? 0);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+/** Return calendar date string ("YYYY-MM-DD") and weekday index (0=Sun..6=Sat) in store timezone. */
+export function getStoreDateContext(
+  date: Date = new Date(),
+  timezone: string = DEFAULT_TZ
+): { dateStr: string; dayOfWeek: number; weekdayLabel: string } {
+  const p = localParts(date, timezone);
+  const dateStr = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  const dayOfWeek = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+  const weekdayLabel = new Intl.DateTimeFormat('en-AU', {
+    timeZone: timezone,
+    weekday: 'long',
+  }).format(date);
+  return { dateStr, dayOfWeek, weekdayLabel };
+}
 
 /** Build StoreHours from single open/close (all days same). */
 export function buildDefaultStoreHours(open: string, close: string): StoreHours {
@@ -73,7 +126,8 @@ export function getPickupTimeSlots(
   for (let d = -1; d < numDays; d++) {
     const date = new Date(cursor);
     date.setUTCDate(date.getUTCDate() + d);
-    const dayHours = storeHours[String(date.getUTCDay())];
+    const dateKey = date.toISOString().slice(0, 10);
+    const dayHours = getStoreHoursForDate(storeHours, dateKey, date.getUTCDay());
     if (!dayHours) continue;
     const openMin = timeToMinutes(dayHours.open);
     let closeMin = timeToMinutes(dayHours.close);
@@ -114,15 +168,20 @@ export function isPickupTimeWithinHours(
   const d = new Date(scheduledPickupAt);
   if (!Number.isFinite(d.getTime())) return false;
   const p = localParts(d, timezone);
-  const day = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+  const todayDate = new Date(Date.UTC(p.year, p.month - 1, p.day));
+  const todayKey = todayDate.toISOString().slice(0, 10);
+  const day = todayDate.getUTCDay();
   const minutes = p.hour * 60 + p.minute;
-  const today = storeHours[String(day)];
+  const today = getStoreHoursForDate(storeHours, todayKey, day);
   if (today) {
     const open = timeToMinutes(today.open);
     const close = timeToMinutes(today.close);
     if (close > open ? minutes >= open && minutes < close : minutes >= open) return true;
   }
-  const previous = storeHours[String((day + 6) % 7)];
+  const prevDate = new Date(todayDate);
+  prevDate.setUTCDate(prevDate.getUTCDate() - 1);
+  const prevKey = prevDate.toISOString().slice(0, 10);
+  const previous = getStoreHoursForDate(storeHours, prevKey, prevDate.getUTCDay());
   return !!previous && timeToMinutes(previous.close) <= timeToMinutes(previous.open)
     && minutes < timeToMinutes(previous.close);
 }

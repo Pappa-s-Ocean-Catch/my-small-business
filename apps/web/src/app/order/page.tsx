@@ -19,7 +19,7 @@ import type { CartAddonGroup } from '@/contexts/CartContext';
 import { getPromotionDetailsCopy, pickBestProductPromotion, promotionLabel, type PromotionWithProducts } from '@/lib/promotions';
 import { splitTopSellers } from '@/lib/top-sellers-presentation';
 import type { StoreHours } from '@my-small-business/types';
-import { buildDefaultStoreHours, isStoreOpenNow } from '@/lib/store-hours';
+import { buildDefaultStoreHours, formatStoreHoursTime, getStoreDateContext, getStoreHoursForDate, isStoreOpenNow } from '@/lib/store-hours';
 import { toast } from 'react-toastify';
 
 // Hallmark · component: top-sellers · genre: playful · theme: coastal-market
@@ -189,47 +189,12 @@ function OrderPageContent() {
             ? storeHoursValue
             : buildDefaultStoreHours(defaults.store_open_time ?? '10:00', defaults.store_close_time ?? '21:00');
         setStoreHours(hours);
-        // Set today label
-        const now = new Date();
-        const formatter = new Intl.DateTimeFormat('en-AU', {
-          timeZone: 'Australia/Melbourne',
-          weekday: 'long',
-        });
-        const parts = formatter.formatToParts(now);
-        const weekdayPart = parts.find((p) => p.type === 'weekday');
-        const weekdayLabel = weekdayPart?.value ?? 'Today';
-        const weekdayShortFormatter = new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Australia/Melbourne',
-          weekday: 'short',
-        });
-        const weekdayShortParts = weekdayShortFormatter.formatToParts(now);
-        const short = weekdayShortParts.find((p) => p.type === 'weekday')?.value.toLowerCase() ?? 'sun';
-        const dayIndexMap: Record<string, number> = {
-          sun: 0,
-          mon: 1,
-          tue: 2,
-          wed: 3,
-          thu: 4,
-          fri: 5,
-          sat: 6,
-        };
-        const dayIndex = dayIndexMap[short] ?? 0;
-        const todaysHours = hours[String(dayIndex)] ?? null;
+        // Set today label (respecting custom/exceptional date overrides)
+        const { dateStr, dayOfWeek, weekdayLabel } = getStoreDateContext(new Date());
+        const todaysHours = getStoreHoursForDate(hours, dateStr, dayOfWeek);
         setTodayLabel(weekdayLabel);
         if (todaysHours) {
-          const formatTime = (t: string) => {
-            const [hStr, mStr] = t.split(':');
-            const h = Number(hStr ?? 0);
-            const m = Number(mStr ?? 0);
-            const d = new Date();
-            d.setHours(h, m, 0, 0);
-            return d.toLocaleTimeString('en-AU', {
-              timeZone: 'Australia/Melbourne',
-              hour: 'numeric',
-              minute: '2-digit',
-            });
-          };
-          setTodayHoursLabel(`${formatTime(todaysHours.open)} – ${formatTime(todaysHours.close)} (Melbourne time)`);
+          setTodayHoursLabel(`${formatStoreHoursTime(todaysHours.open)} – ${formatStoreHoursTime(todaysHours.close)} (Melbourne time)`);
         } else {
           setTodayHoursLabel('Closed today');
         }

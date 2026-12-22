@@ -135,6 +135,15 @@ export default function DrawerLayout() {
           ),
         }}
       />
+      <Drawer.Screen
+        name="announcements"
+        options={{
+          drawerLabel: 'Announcements',
+          drawerIcon: ({ color, size }) => (
+            <MaterialCommunityIcons name="bullhorn-variant-outline" color={color} size={size} />
+          ),
+        }}
+      />
     </Drawer>
       </View>
       {compact && <AppNavigation />}

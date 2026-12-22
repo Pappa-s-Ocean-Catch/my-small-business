@@ -58,6 +58,7 @@
     "lib/order-list-sync.ts",
     "lib/performance-trace.ts",
     "lib/pos-mirror-publisher.ts",
+    "lib/announcements-helpers.ts",
     "lib/pos-top-sellers.ts",
     "lib/addon-selection.ts",
     "stores/posCatalogCacheStore.ts",

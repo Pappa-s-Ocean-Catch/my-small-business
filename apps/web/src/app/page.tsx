@@ -17,8 +17,16 @@ import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { PublicReviewBlock } from "@/components/PublicReviewBlock";
 import { ReviewSummaryWidget } from "@/components/ReviewSummaryWidget";
 import { AnnouncementModal } from "@/components/AnnouncementModal";
-import type { Announcement } from "@my-small-business/types";
+import type { Announcement, StoreHours } from "@my-small-business/types";
 import { splitTopSellers } from "@/lib/top-sellers-presentation";
+import {
+  buildDefaultStoreHours,
+  formatStoreHoursTime,
+  getCustomStoreHoursOverrides,
+  getStoreDateContext,
+  getStoreHoursForDate,
+  isStoreOpenNow,
+} from "@/lib/store-hours";
 
 // Hallmark · component: top-sellers · genre: playful · theme: coastal-market
 // states: default · hover · focus · active · loading · empty
@@ -55,7 +63,8 @@ export default function Home() {
   const [contactPhoneError, setContactPhoneError] = useState<string | null>(null);
   const [contactLoading, setContactLoading] = useState(false);
   const [contactMessage, setContactMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const { onlineOrderEnabled, isLoading: flagLoading } = useFeatureFlag();
+  const { flags, onlineOrderEnabled, isLoading: flagLoading } = useFeatureFlag();
+  const [storeHours, setStoreHours] = useState<StoreHours | null>(null);
   const [homePromotions, setHomePromotions] = useState<Promotion[]>([]);
   // PWA install prompt state
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
@@ -95,11 +104,23 @@ export default function Home() {
         const supabase = getSupabaseClient();
 
         // Public RLS ensures only active published announcements are visible
-        const { data: announcementData, error: announcementError } = await supabase
-          .from("announcements")
-          .select("*")
-          .order("priority", { ascending: false })
-          .order("starts_at", { ascending: false });
+        const [{ data: announcementData, error: announcementError }, { data: storeHoursRow }, { data: defaultsRow }] = await Promise.all([
+          supabase
+            .from("announcements")
+            .select("*")
+            .order("priority", { ascending: false })
+            .order("starts_at", { ascending: false }),
+          supabase.from("settings").select("value").eq("key", "store_hours").maybeSingle(),
+          supabase.from("settings").select("value").eq("key", "defaults").maybeSingle(),
+        ]);
+
+        const storeHoursVal = storeHoursRow?.value as StoreHours | undefined;
+        const defaultsVal = (defaultsRow?.value as { store_open_time?: string; store_close_time?: string } | undefined) ?? {};
+        setStoreHours(
+          storeHoursVal && typeof storeHoursVal === "object"
+            ? storeHoursVal
+            : buildDefaultStoreHours(defaultsVal.store_open_time ?? "10:00", defaultsVal.store_close_time ?? "21:00")
+        );
 
         if (announcementError) {
           console.error("Error fetching announcements:", announcementError);
@@ -453,41 +474,110 @@ export default function Home() {
         </section>
 
         {/* Opening Hours Section */}
-        <section className="py-20 px-4 bg-gradient-to-b from-gray-50 to-white">
-          <div className="max-w-4xl mx-auto">
-            <div className="text-center mb-12">
-              <div className="inline-flex items-center justify-center w-16 h-16 bg-rose-100 rounded-full mb-4">
-                <Icon icon={FaClock} className="w-8 h-8 text-rose-600" />
+        {flags?.show_opening_hours !== false && (() => {
+          const hours = storeHours ?? buildDefaultStoreHours("11:00", "20:30");
+          const { dateStr: todayStr, dayOfWeek: todayDay } = getStoreDateContext(new Date());
+          const openNow = isStoreOpenNow(hours);
+          const todayOverride = Object.prototype.hasOwnProperty.call(hours, todayStr)
+            ? getStoreHoursForDate(hours, todayStr, todayDay)
+            : undefined;
+          const upcomingOverrides = getCustomStoreHoursOverrides(hours).filter((o) => o.date >= todayStr).slice(0, 5);
+          const weekRows: Array<{ key: string; label: string }> = [
+            { key: "1", label: "Monday" },
+            { key: "2", label: "Tuesday" },
+            { key: "3", label: "Wednesday" },
+            { key: "4", label: "Thursday" },
+            { key: "5", label: "Friday" },
+            { key: "6", label: "Saturday" },
+            { key: "0", label: "Sunday" },
+          ];
+          return (
+            <section className="py-20 px-4 bg-gradient-to-b from-gray-50 to-white">
+              <div className="max-w-4xl mx-auto">
+                <div className="text-center mb-12">
+                  <div className="inline-flex items-center justify-center w-16 h-16 bg-rose-100 rounded-full mb-4">
+                    <Icon icon={FaClock} className="w-8 h-8 text-rose-600" />
+                  </div>
+                  <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
+                    Opening Hours
+                  </h2>
+                  <p className="text-xl text-gray-600 mb-4">
+                    We&apos;re here to serve you fresh seafood every day
+                  </p>
+                  <span
+                    className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-semibold ${
+                      openNow
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-800"
+                    }`}
+                  >
+                    {openNow ? "Open now for orders" : "Currently closed • Pre-order available"}
+                  </span>
+                </div>
+                <div className="bg-white rounded-lg shadow-lg p-8 md:p-12">
+                  {todayOverride !== undefined && (
+                    <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm font-medium text-amber-900">
+                      {todayOverride
+                        ? `Special hours today: ${formatStoreHoursTime(todayOverride.open)} – ${formatStoreHoursTime(todayOverride.close)}`
+                        : "Closed today for a special holiday / closure"}
+                    </div>
+                  )}
+                  <div className="space-y-2 text-center">
+                    {weekRows.map(({ key, label }, index) => {
+                      const dayHours = hours[key];
+                      const isToday = String(todayDay) === key;
+                      return (
+                        <div
+                          key={key}
+                          className={`flex items-center justify-between py-3.5 ${
+                            index < weekRows.length - 1 ? "border-b border-gray-200" : ""
+                          }`}
+                        >
+                          <span className={`text-lg font-semibold ${isToday ? "text-rose-700" : "text-gray-700"}`}>
+                            {label}{isToday ? " (Today)" : ""}
+                          </span>
+                          <span className={`text-lg md:text-xl font-bold ${dayHours ? "text-rose-600" : "text-gray-400"}`}>
+                            {dayHours
+                              ? `${formatStoreHoursTime(dayHours.open)} - ${formatStoreHoursTime(dayHours.close)}`
+                              : "Closed"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {upcomingOverrides.length > 0 && (
+                    <div className="mt-6 pt-6 border-t border-gray-200">
+                      <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500 mb-3 text-center">
+                        Upcoming Holiday &amp; Special Hours
+                      </h3>
+                      <div className="space-y-2">
+                        {upcomingOverrides.map(({ date, hours: custom }) => {
+                          const formattedDate = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-AU", {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                            timeZone: "UTC",
+                          });
+                          return (
+                            <div key={date} className="flex items-center justify-between text-sm py-1.5">
+                              <span className="font-medium text-gray-700">{formattedDate}</span>
+                              <span className={`font-semibold ${custom ? "text-rose-600" : "text-amber-700"}`}>
+                                {custom
+                                  ? `${formatStoreHoursTime(custom.open)} - ${formatStoreHoursTime(custom.close)}`
+                                  : "Closed"}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-4">
-                Opening Hours
-              </h2>
-              <p className="text-xl text-gray-600">
-                We&apos;re here to serve you fresh seafood every day
-              </p>
-            </div>
-            <div className="bg-white rounded-lg shadow-lg p-8 md:p-12">
-              <div className="space-y-4 text-center">
-                <div className="flex items-center justify-between py-4 border-b border-gray-200">
-                  <span className="text-lg font-semibold text-gray-700">Monday - Thursday</span>
-                  <span className="text-xl font-bold text-rose-600">11:00 AM - 8:30 PM</span>
-                </div>
-                <div className="flex items-center justify-between py-4 border-b border-gray-200">
-                  <span className="text-lg font-semibold text-gray-700">Friday</span>
-                  <span className="text-xl font-bold text-rose-600">11:00 AM - 9:00 PM</span>
-                </div>
-                <div className="flex items-center justify-between py-4 border-b border-gray-200">
-                  <span className="text-lg font-semibold text-gray-700">Saturday</span>
-                  <span className="text-xl font-bold text-rose-600">11:00 AM - 8:30 PM</span>
-                </div>
-                <div className="flex items-center justify-between py-4">
-                  <span className="text-lg font-semibold text-gray-700">Sunday</span>
-                  <span className="text-xl font-bold text-rose-600">11:00 AM - 8:30 PM</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+            </section>
+          );
+        })()}
 
         {/* Contact Form Section */}
         <section className="py-20 px-4 bg-white">

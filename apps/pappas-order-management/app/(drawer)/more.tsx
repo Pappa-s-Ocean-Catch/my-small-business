@@ -29,7 +29,7 @@ export default function MoreScreen() {
   const groups: { title: string; rows: [string, string | (() => void)][] }[] = [
     { title: 'Service', rows: [['Live orders', '/(drawer)/(tabs)/live-orders'], ['Take an order', '/pos'], ['Pre-orders', '/pre-orders'], ['Order history', '/(drawer)/(tabs)/orders'], ['Deliveries', '/delivery-management']] },
     { title: 'Customers', rows: [['Customers', '/customers'], ['Marketing', '/marketing'], ['Coupons', '/coupons'], ['Call history', '/call-history']] },
-    { title: 'Manage', rows: [['Marketplace', '/marketplace'], ['Menu catalogue', '/menu-management'], ['Sales reports', '/report'], ['TV menus', '/tv-menu']] },
+    { title: 'Manage', rows: [['Marketplace', '/marketplace'], ['Menu catalogue', '/menu-management'], ['Sales reports', '/report'], ['TV menus', '/tv-menu'], ['Announcements', '/announcements']] },
     { title: 'Register', rows: [['Settings', '/settings'], ['About', '/about'], ['Profile', () => {}], ['Sign out', () => setConfirmSignOut(true)]] },
   ];
   return <View style={{ flex: 1, backgroundColor: t.color.background }}>

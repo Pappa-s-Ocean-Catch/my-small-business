@@ -51,6 +51,21 @@ import { usePrinterAutomationStore } from '@/stores/printerAutomationStore';
 import { posCatalog } from '@/providers/PosCatalogProvider';
 import { JOURNAL_LOGS_ENABLED } from '@/lib/journal-config';
 import { DEFAULT_STORE_INFO, fetchStoreInfo, saveStoreInfo, type StoreInfo } from '@/lib/store-info';
+import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import type { StoreHours } from '@my-small-business/types';
+import {
+    STORE_HOURS_DAYS,
+    buildDefaultStoreHours,
+    fetchStoreHoursSettings,
+    formatStoreHoursTime,
+    getCustomStoreHoursOverrides,
+    getStoreDateContext,
+    isDateOverrideKey,
+    isValidDateString,
+    isValidTimeString,
+    saveStoreHoursSettings,
+    summarizeTodayStoreHours,
+} from '@/lib/store-hours';
 import { invalidateLocalMarketplaceSession } from '@/lib/marketplace-local-session';
 import { pickSettingsBackup, writeSavedSettingsBackupFile } from '@/lib/settings-backup-device';
 
@@ -59,7 +74,7 @@ function SettingsChoice({ selected, style, contentStyle, labelStyle, ...props }:
     return <Button {...props} mode="outlined" accessibilityState={{ ...props.accessibilityState, selected }} hitSlop={2} buttonColor={selected ? t.color.primaryTint : t.color.surface} textColor={selected ? t.color.primary : t.color.text} style={[{ height: 44, borderColor: selected ? '#80B9B5' : t.color.border }, style]} contentStyle={[contentStyle, { height: 44, minHeight: 44 }]} labelStyle={[{ fontSize: 14, marginHorizontal: 15, marginVertical: 9 }, labelStyle]} />;
 }
 
-type SettingsDialogKey = 'refresh' | 'sound' | 'uberSound' | 'doorDashSound' | 'printer' | 'savedPrinters' | 'liveOrders' | 'marketplace' | 'printDiagnostics' | 'journal' | 'storeInfo' | 'callerId' | 'routing' | 'receipts' | 'cashDrawer' | null;
+type SettingsDialogKey = 'refresh' | 'sound' | 'uberSound' | 'doorDashSound' | 'printer' | 'savedPrinters' | 'liveOrders' | 'marketplace' | 'printDiagnostics' | 'journal' | 'storeInfo' | 'storeHours' | 'callerId' | 'routing' | 'receipts' | 'cashDrawer' | null;
 
 const SETTINGS_MODAL_TITLES: Record<Exclude<SettingsDialogKey, null>, string> = {
     refresh: 'Refresh interval',
@@ -76,6 +91,7 @@ const SETTINGS_MODAL_TITLES: Record<Exclude<SettingsDialogKey, null>, string> = 
     printDiagnostics: 'Print diagnostics',
     journal: 'Print journal',
     storeInfo: 'Store information',
+    storeHours: 'Store opening hours',
     callerId: 'Caller ID',
 };
 
@@ -163,11 +179,24 @@ export default function SettingsScreen() {
     const [saving, setSaving] = useState(false);
     const [settingsBackupBusy, setSettingsBackupBusy] = useState(false);
     const [storeInfo, setStoreInfo] = useState<StoreInfo>(DEFAULT_STORE_INFO);
+    const [storeHours, setStoreHours] = useState<StoreHours>(() => buildDefaultStoreHours('10:00', '21:00'));
+    const [showOpeningHours, setShowOpeningHours] = useState(true);
+    const [customHourDate, setCustomHourDate] = useState(() => getStoreDateContext().dateStr);
+    const [customHourClosed, setCustomHourClosed] = useState(true);
+    const [customHourOpen, setCustomHourOpen] = useState('10:00');
+    const [customHourClose, setCustomHourClose] = useState('21:00');
+    const [showCustomDatePicker, setShowCustomDatePicker] = useState(false);
 
     const { printers, isDiscovering, printerError, start, stop, pairBluetoothDevice } = usePrintersDiscovery();
 
     useEffect(() => {
         void fetchStoreInfo().then(setStoreInfo).catch(() => undefined);
+        void fetchStoreHoursSettings()
+            .then(({ storeHours: loadedHours, showOpeningHours: loadedShow }) => {
+                setStoreHours(loadedHours);
+                setShowOpeningHours(loadedShow);
+            })
+            .catch(() => undefined);
         setRefreshIntervalSecText(String(currentSettings.refreshIntervalSec));
         setSoundEnabled(currentSettings.soundEnabled);
         setSoundId(currentSettings.soundId);
@@ -289,6 +318,8 @@ export default function SettingsScreen() {
             setPrinterReceiptMode(printerReceiptMode);
             setPrinterHighQuality(printerHighQuality);
             setStoreInfo(storeInfo);
+            setStoreHours(storeHours);
+            setShowOpeningHours(showOpeningHours);
         };
     }, [editorOpen]);
     const cancelEditor = () => {
@@ -1045,6 +1076,69 @@ export default function SettingsScreen() {
         } finally { setSaving(false); }
     };
 
+    const saveSharedStoreHours = async () => {
+        for (const { key, label } of STORE_HOURS_DAYS) {
+            const day = storeHours[key];
+            if (day && (!isValidTimeString(day.open) || !isValidTimeString(day.close))) {
+                Alert.alert('Invalid time', `Enter valid HH:mm times for ${label} (for example 11:00 and 20:30).`);
+                return;
+            }
+        }
+        try {
+            setSaving(true);
+            const saved = await saveStoreHoursSettings(storeHours, showOpeningHours);
+            setStoreHours(saved.storeHours);
+            setShowOpeningHours(saved.showOpeningHours);
+            setActiveDialog(null);
+            Alert.alert('Saved', 'Store opening hours updated for website and online orders.');
+        } catch (error) {
+            Alert.alert('Save failed', error instanceof Error ? error.message : 'Unable to update store opening hours.');
+        } finally { setSaving(false); }
+    };
+
+    const applySameStoreHoursToAll = () => {
+        const source = storeHours['1'] ?? storeHours['0'] ?? { open: '10:00', close: '21:00' };
+        const next: StoreHours = {};
+        for (const [k, v] of Object.entries(storeHours)) {
+            if (isDateOverrideKey(k)) next[k] = v;
+        }
+        for (let i = 0; i <= 6; i++) {
+            next[String(i)] = { ...source };
+        }
+        setStoreHours(next);
+    };
+
+    const handleCustomDatePickerChange = (_event: DateTimePickerEvent, selectedDate?: Date) => {
+        if (Platform.OS !== 'ios') setShowCustomDatePicker(false);
+        if (!selectedDate) return;
+        const { dateStr } = getStoreDateContext(selectedDate);
+        setCustomHourDate(dateStr);
+    };
+
+    const addOrUpdateCustomStoreHoursDate = () => {
+        const trimmedDate = customHourDate.trim();
+        if (!isValidDateString(trimmedDate)) {
+            Alert.alert('Invalid date', 'Enter a valid date in YYYY-MM-DD format (for example 2026-12-25).');
+            return;
+        }
+        if (!customHourClosed && (!isValidTimeString(customHourOpen) || !isValidTimeString(customHourClose))) {
+            Alert.alert('Invalid time', 'Enter valid HH:mm open and close times (for example 12:00 and 16:00).');
+            return;
+        }
+        setStoreHours((prev) => ({
+            ...prev,
+            [trimmedDate]: customHourClosed ? null : { open: customHourOpen.trim(), close: customHourClose.trim() },
+        }));
+    };
+
+    const removeCustomStoreHoursDate = (date: string) => {
+        setStoreHours((prev) => {
+            const next = { ...prev };
+            delete next[date];
+            return next;
+        });
+    };
+
     return (
         <View style={styles.screen}>
             <WorkspaceHeader title="Settings" />
@@ -1056,6 +1150,12 @@ export default function SettingsScreen() {
                     description="Manage categories, products, layouts, and add-ons in smaller focused tools."
                 >
                     <SettingsActionTile title="Store information" description={storeInfo.shopName} icon="storefront-outline" onPress={() => setActiveDialog('storeInfo')} />
+                    <SettingsActionTile
+                        title="Store opening hours"
+                        description={summarizeTodayStoreHours(storeHours, showOpeningHours)}
+                        icon="clock-outline"
+                        onPress={() => setActiveDialog('storeHours')}
+                    />
                     <SettingsActionTile
                         title="Menu products & categories"
                         description="Products, categories, and pricing"
@@ -1171,7 +1271,7 @@ export default function SettingsScreen() {
 
 
 
-                <SettingsEditor pending={saving} visible={editorOpen} page={printerPage} wide title={activeDialog ? SETTINGS_MODAL_TITLES[activeDialog] : 'Settings'} onCancel={cancelEditor} onDone={activeDialog === 'storeInfo' ? () => void saveSharedStoreInfo() : () => setActiveDialog(null)} primaryLabel={activeDialog === 'storeInfo' ? 'Save store information' : 'Done'} primaryDisabled={activeDialog === 'storeInfo' && !storeInfo.shopName.trim()}>
+                <SettingsEditor pending={saving} visible={editorOpen} page={printerPage} wide title={activeDialog ? SETTINGS_MODAL_TITLES[activeDialog] : 'Settings'} onCancel={cancelEditor} onDone={activeDialog === 'storeInfo' ? () => void saveSharedStoreInfo() : activeDialog === 'storeHours' ? () => void saveSharedStoreHours() : () => setActiveDialog(null)} primaryLabel={activeDialog === 'storeInfo' ? 'Save store information' : activeDialog === 'storeHours' ? 'Save store hours' : 'Done'} primaryDisabled={activeDialog === 'storeInfo' && !storeInfo.shopName.trim()}>
                     {printerPage && <ChoiceTabs value={activeDialog || 'printer'} onValueChange={(value) => setActiveDialog(value as SettingsDialogKey)} buttons={[
                         { value: 'printer', label: 'Connections' }, { value: 'savedPrinters', label: 'Saved printers' }, { value: 'routing', label: 'Section routing' }, { value: 'receipts', label: 'Receipt options' }, { value: 'cashDrawer', label: 'Cash drawer' }, ...(JOURNAL_LOGS_ENABLED ? [{ value: 'journal', label: 'Journal' }] : []),
                     ]} />}
@@ -1481,6 +1581,218 @@ export default function SettingsScreen() {
                                     ))}
                                     <Text style={styles.helper}>This shared information syncs to all online POS registers. Opening hours are stored for future use and are not printed on receipts.</Text>
 
+                                </View>
+                            )}
+
+                            {activeDialog === 'storeHours' && (
+                                <View style={{ gap: 16 }}>
+                                    <View style={styles.panelCard}>
+                                        <View style={styles.switchRow}>
+                                            <View style={{ flex: 1, paddingRight: 12 }}>
+                                                <Text style={styles.label}>Show opening hours on home page</Text>
+                                                <Text style={styles.helper}>Controls whether the Opening Hours section is visible on the customer website home page.</Text>
+                                            </View>
+                                            <Switch value={showOpeningHours} onValueChange={setShowOpeningHours} />
+                                        </View>
+                                    </View>
+
+                                    <View style={styles.panelCard}>
+                                        <View style={[styles.panelHeader, { flexDirection: compact ? 'column' : 'row', justifyContent: 'space-between', alignItems: compact ? 'flex-start' : 'center', gap: 12 }]}>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={[styles.panelTitle, { fontSize: 17 }]}>Weekly default hours</Text>
+                                                <Text style={styles.panelDescription}>Online orders are accepted during open hours; outside these hours customers can pre-order.</Text>
+                                            </View>
+                                            <Button mode="outlined" onPress={applySameStoreHoursToAll}>Use Mon hours for all</Button>
+                                        </View>
+                                        <View style={{ gap: 12 }}>
+                                            {STORE_HOURS_DAYS.map(({ key, label }) => {
+                                                const dayHours = storeHours[key];
+                                                const isOpen = !!dayHours;
+                                                return (
+                                                    <View
+                                                        key={key}
+                                                        style={{
+                                                            flexDirection: compact ? 'column' : 'row',
+                                                            alignItems: compact ? 'stretch' : 'center',
+                                                            gap: compact ? 12 : 28,
+                                                            paddingVertical: 10,
+                                                            borderBottomWidth: 1,
+                                                            borderColor: t.color.border,
+                                                        }}
+                                                    >
+                                                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minWidth: compact ? undefined : 210, paddingRight: compact ? 0 : 8 }}>
+                                                            <Text style={[styles.label, { fontSize: 15 }]}>{label}</Text>
+                                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                                                <Text style={{ color: isOpen ? t.color.primary : t.color.muted, fontSize: 13, fontWeight: '600' }}>
+                                                                    {isOpen ? 'Open' : 'Closed'}
+                                                                </Text>
+                                                                <Switch
+                                                                    value={isOpen}
+                                                                    onValueChange={(nextOpen) => {
+                                                                        const fallback = storeHours['1'] ?? storeHours['0'] ?? { open: '10:00', close: '21:00' };
+                                                                        setStoreHours((prev) => ({
+                                                                            ...prev,
+                                                                            [key]: nextOpen ? { ...fallback } : null,
+                                                                        }));
+                                                                    }}
+                                                                />
+                                                            </View>
+                                                        </View>
+                                                        {isOpen && dayHours ? (
+                                                            <View style={{ flex: 1, flexDirection: 'row', gap: 12 }}>
+                                                                <FormField
+                                                                    style={{ flex: 1 }}
+                                                                    label="Open (HH:mm)"
+                                                                    value={dayHours.open}
+                                                                    placeholder="11:00"
+                                                                    onChangeText={(value) =>
+                                                                        setStoreHours((prev) => ({
+                                                                            ...prev,
+                                                                            [key]: { open: value, close: prev[key]?.close ?? '21:00' },
+                                                                        }))
+                                                                    }
+                                                                />
+                                                                <FormField
+                                                                    style={{ flex: 1 }}
+                                                                    label="Close (HH:mm)"
+                                                                    value={dayHours.close}
+                                                                    placeholder="20:30"
+                                                                    onChangeText={(value) =>
+                                                                        setStoreHours((prev) => ({
+                                                                            ...prev,
+                                                                            [key]: { open: prev[key]?.open ?? '10:00', close: value },
+                                                                        }))
+                                                                    }
+                                                                />
+                                                            </View>
+                                                        ) : (
+                                                            <Text style={[styles.helper, { flex: 1 }]}>Closed all day (pre-order only for future open days)</Text>
+                                                        )}
+                                                    </View>
+                                                );
+                                            })}
+                                        </View>
+                                    </View>
+
+                                    <View style={styles.panelCard}>
+                                        <View style={styles.panelHeader}>
+                                            <Text style={[styles.panelTitle, { fontSize: 17 }]}>Custom &amp; holiday hours (exceptional dates)</Text>
+                                            <Text style={styles.panelDescription}>Select a date and override the default hours for public holidays, special closures, or extended hours.</Text>
+                                        </View>
+                                        <View style={{ gap: 12 }}>
+                                            <View style={{ flexDirection: compact ? 'column' : 'row', gap: 12, alignItems: compact ? 'stretch' : 'flex-end' }}>
+                                                <FormField
+                                                    style={{ flex: 1 }}
+                                                    label="Date (YYYY-MM-DD)"
+                                                    value={customHourDate}
+                                                    placeholder="2026-12-25"
+                                                    onChangeText={setCustomHourDate}
+                                                />
+                                                {Platform.OS !== 'web' && (
+                                                    <Button mode="outlined" icon="calendar" onPress={() => setShowCustomDatePicker((prev) => !prev)}>
+                                                        {showCustomDatePicker ? 'Hide calendar' : 'Pick date'}
+                                                    </Button>
+                                                )}
+                                                <Button
+                                                    mode="outlined"
+                                                    onPress={() => {
+                                                        const tomorrow = new Date(Date.now() + 86400000);
+                                                        setCustomHourDate(getStoreDateContext(tomorrow).dateStr);
+                                                    }}
+                                                >
+                                                    Tomorrow
+                                                </Button>
+                                            </View>
+
+                                            {Platform.OS !== 'web' && showCustomDatePicker && (
+                                                <DateTimePicker
+                                                    value={isValidDateString(customHourDate) ? new Date(`${customHourDate}T12:00:00`) : new Date()}
+                                                    mode="date"
+                                                    display={Platform.OS === 'ios' ? 'inline' : 'default'}
+                                                    onChange={handleCustomDatePickerChange}
+                                                />
+                                            )}
+
+                                            <View style={styles.switchRow}>
+                                                <Text style={styles.label}>Closed all day on this date</Text>
+                                                <Switch value={customHourClosed} onValueChange={setCustomHourClosed} />
+                                            </View>
+
+                                            {!customHourClosed && (
+                                                <View style={{ flexDirection: 'row', gap: 12 }}>
+                                                    <FormField
+                                                        style={{ flex: 1 }}
+                                                        label="Open (HH:mm)"
+                                                        value={customHourOpen}
+                                                        placeholder="12:00"
+                                                        onChangeText={setCustomHourOpen}
+                                                    />
+                                                    <FormField
+                                                        style={{ flex: 1 }}
+                                                        label="Close (HH:mm)"
+                                                        value={customHourClose}
+                                                        placeholder="16:00"
+                                                        onChangeText={setCustomHourClose}
+                                                    />
+                                                </View>
+                                            )}
+
+                                            <Button mode="outlined" icon="plus" onPress={addOrUpdateCustomStoreHoursDate} style={{ alignSelf: 'flex-start' }}>
+                                                Add / Update custom date
+                                            </Button>
+
+                                            {getCustomStoreHoursOverrides(storeHours).length > 0 && (
+                                                <View style={{ gap: 8, marginTop: 4 }}>
+                                                    {getCustomStoreHoursOverrides(storeHours).map(({ date, hours }) => (
+                                                        <View
+                                                            key={date}
+                                                            style={{
+                                                                flexDirection: 'row',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'space-between',
+                                                                padding: 12,
+                                                                borderRadius: t.radius.control,
+                                                                borderWidth: 1,
+                                                                borderColor: t.color.border,
+                                                                backgroundColor: t.color.surface,
+                                                                gap: 12,
+                                                            }}
+                                                        >
+                                                            <View style={{ flex: 1 }}>
+                                                                <Text style={[styles.label, { fontSize: 14 }]}>{date}</Text>
+                                                                <Text style={{ color: hours ? t.color.primary : t.color.danger, fontSize: 13, fontWeight: '600' }}>
+                                                                    {hours ? `${formatStoreHoursTime(hours.open)} – ${formatStoreHoursTime(hours.close)}` : 'Closed all day'}
+                                                                </Text>
+                                                            </View>
+                                                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                                                                <Button
+                                                                    mode="outlined"
+                                                                    onPress={() => {
+                                                                        setCustomHourDate(date);
+                                                                        setCustomHourClosed(!hours);
+                                                                        if (hours) {
+                                                                            setCustomHourOpen(hours.open);
+                                                                            setCustomHourClose(hours.close);
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    Edit
+                                                                </Button>
+                                                                <Button
+                                                                    mode="outlined"
+                                                                    textColor={t.color.danger}
+                                                                    style={{ backgroundColor: t.color.dangerTint }}
+                                                                    onPress={() => removeCustomStoreHoursDate(date)}
+                                                                >
+                                                                    Remove
+                                                                </Button>
+                                                            </View>
+                                                        </View>
+                                                    ))}
+                                                </View>
+                                            )}
+                                        </View>
+                                    </View>
                                 </View>
                             )}
 

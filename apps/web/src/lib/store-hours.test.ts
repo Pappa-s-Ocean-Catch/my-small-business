@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-expect-error Node test runner uses source extensions.
-import { getPickupTimeSlots, isPickupTimeWithinHours } from './store-hours.ts';
+import { getCustomStoreHoursOverrides, getPickupTimeSlots, getStoreHoursForDate, isPickupTimeWithinHours } from './store-hours.ts';
 
 test('slots use Melbourne dates even on a UTC server and exclude elapsed slots', () => {
   const slots = getPickupTimeSlots({ '4': { open: '10:00', close: '21:00' } }, new Date('2026-10-08T00:00:00Z'), { numDays: 1 });
@@ -38,4 +38,32 @@ test('delivery slots begin 15 minutes after opening and never before that', asyn
   assert.equal(isDeliveryTimeWithinHours(hours, '2026-10-07T23:10:00Z'), false);
   assert.equal(isDeliveryTimeWithinHours(hours, '2026-10-07T23:15:00Z'), true);
   assert.equal(isDeliveryTimeWithinHours(hours, '2026-10-08T10:00:00Z'), false);
+});
+
+test('custom date override closes an ordinarily open weekday and excludes its slots', () => {
+  const hours = {
+    '4': { open: '10:00', close: '21:00' }, // Thursday
+    '5': { open: '10:00', close: '21:00' }, // Friday
+    '2026-10-08': null, // Closed Thursday 8 Oct
+  };
+  assert.equal(getStoreHoursForDate(hours, '2026-10-08', 4), null);
+  assert.equal(isPickupTimeWithinHours(hours, '2026-10-08T01:00:00Z'), false); // Noon Melbourne on Oct 8
+  const days = getPickupTimeSlots(hours, new Date('2026-10-07T14:00:00Z'), { numDays: 2 });
+  assert.equal(days.some((d: { date: string }) => d.date === '2026-10-08'), false);
+  assert.equal(days[0]?.date, '2026-10-09');
+});
+
+test('custom date override replaces default hours on that specific date', () => {
+  const hours = {
+    '4': null, // Thursday normally closed
+    '2026-10-08': { open: '12:00', close: '15:00' }, // Open special hours
+    '2026-12-25': null,
+  };
+  assert.equal(isPickupTimeWithinHours(hours, '2026-10-08T00:30:00Z'), false); // 11:30 Melbourne
+  assert.equal(isPickupTimeWithinHours(hours, '2026-10-08T01:30:00Z'), true); // 12:30 Melbourne
+  assert.equal(isPickupTimeWithinHours(hours, '2026-10-08T04:30:00Z'), false); // 15:30 Melbourne
+  assert.deepEqual(
+    getCustomStoreHoursOverrides(hours).map((o: { date: string }) => o.date),
+    ['2026-10-08', '2026-12-25']
+  );
 });

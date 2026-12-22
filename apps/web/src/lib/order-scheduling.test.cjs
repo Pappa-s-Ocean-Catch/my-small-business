@@ -16,8 +16,11 @@ function load(filename, dependencies, now) {
   new Function('require', 'module', 'exports', 'Date', output)(name => dependencies[name] || {}, module, module.exports, Clock);
   return module.exports;
 }
-function fixture(app, now = '2026-10-07T22:00:00Z') {
-  const hours = Object.fromEntries(Array.from({ length: 7 }, (_, day) => [day, { open: '10:00', close: '21:00' }]));
+function fixture(app, now = '2026-10-07T22:00:00Z', extraHours = {}) {
+  const hours = {
+    ...Object.fromEntries(Array.from({ length: 7 }, (_, day) => [day, { open: '10:00', close: '21:00' }])),
+    ...extraHours,
+  };
   const inserts = [];
   let order = null;
   let orderItems = [];
@@ -145,5 +148,14 @@ for (const app of ['web', 'api', 'web-portal']) {
     const result = await actions.createOrder({ ...input, customer_phone: '+610404123456' });
     assert.equal(result.error, null);
     assert.equal(inserts[0].value.customer_phone, '+61404123456');
+  });
+  test(`${app}: custom closed date override rejects ASAP pickup and pickup on that date`, async () => {
+    const { actions, inserts } = fixture(app, '2026-10-08T01:00:00Z', { '2026-10-08': null });
+    const asapResult = await actions.createOrder({ ...input, order_type: 'pickup' });
+    assert.match(asapResult.error, /closed/);
+    assert.equal(inserts.length, 0);
+    const sameDayResult = await actions.createOrder({ ...input, order_type: 'pickup', scheduled_pickup_at: '2026-10-08T02:00:00Z' });
+    assert.ok(sameDayResult.error);
+    assert.equal(inserts.length, 0);
   });
 }
