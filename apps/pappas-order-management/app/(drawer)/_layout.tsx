@@ -4,10 +4,12 @@ import { useTheme } from 'react-native-paper';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { CustomDrawerContent } from '@/components/CustomDrawerContent';
 import { AppNavigation } from '@/components/navigation/AppNavigation';
+import { useInventoryAdmin } from '@/hooks/useInventoryAdmin';
 import { designTokens as t } from '@/lib/redesign';
 
 export default function DrawerLayout() {
   const theme = useTheme();
+  const isInventoryAdmin = useInventoryAdmin();
   const { width } = useWindowDimensions();
   const compact = width < 600;
 
@@ -90,6 +92,7 @@ export default function DrawerLayout() {
           ),
         }}
       />
+      <Drawer.Screen name="inventory" options={{ drawerLabel: 'Inventory', drawerItemStyle: !isInventoryAdmin ? { display: 'none' } : undefined, drawerIcon: ({ color, size }) => <MaterialCommunityIcons name="package-variant-closed" color={color} size={size} /> }} />
       <Drawer.Screen
         name="report"
         options={{

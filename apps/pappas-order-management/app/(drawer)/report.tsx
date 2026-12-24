@@ -18,6 +18,8 @@ import Svg, { Line } from 'react-native-svg';
 import { getDailyReportNowMarker } from '@/lib/report-current-time';
 import { LineChart, type lineDataItem } from 'react-native-gifted-charts';
 import type { Order } from '@my-small-business/types';
+import { useCogsAdmin } from '@/hooks/useCogsAdmin';
+import { CogsReport } from '@/components/CogsReport';
 import { ReportPrintTemplate } from '@/components/ReportPrintTemplate';
 import { PrintSimulatorModal } from '@/components/PrintSimulatorModal';
 import { useAppSettingsQuery } from '@/hooks/useAppSettingsQuery';
@@ -397,6 +399,11 @@ export default function ReportScreen() {
   const reportReceiptRef = useRef<View>(null);
   const { data: appSettings = DEFAULT_APP_SETTINGS } = useAppSettingsQuery();
   const storeInfo = useStoreInfo();
+  const isCogsAdmin = useCogsAdmin();
+  const [reportView, setReportView] = useState('sales');
+  const activeReportView = isCogsAdmin && reportView === 'cogs' ? 'cogs' : 'sales';
+  useEffect(() => { if (!isCogsAdmin) setReportView('sales'); }, [isCogsAdmin]);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [selectedReport, setSelectedReport] = useState<ReportType>('daily');
   const [showCompareMenu, setShowCompareMenu] = useState(false);
   const [rollingDays, setRollingDays] = useState(15);
@@ -429,6 +436,7 @@ export default function ReportScreen() {
 
     try {
       setLoading(true);
+      setReportError(null);
       if (options?.clearBeforeLoad) {
         setCurrentOrders([]);
         setCompareOrders([]);
@@ -450,7 +458,7 @@ export default function ReportScreen() {
       if (requestId !== requestIdRef.current) return;
 
       if (current.error || compare.error) {
-        Alert.alert('Error', current.error || compare.error || 'Failed to load report');
+        setReportError(current.error || compare.error || 'Failed to load report');
         return;
       }
 
@@ -458,7 +466,7 @@ export default function ReportScreen() {
       setCompareOrders(compare.data || []);
     } catch {
       if (requestId !== requestIdRef.current) return;
-      Alert.alert('Error', 'Failed to load report');
+      setReportError('Failed to load report');
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
@@ -684,7 +692,7 @@ export default function ReportScreen() {
 
   return (
     <View style={styles.container} onLayout={(event) => setContentWidth(event.nativeEvent.layout.width)}>
-      <WorkspaceHeader title="Sales reports" actions={<>
+      <WorkspaceHeader title="Reports" actions={<>
 
       </>} />
 
@@ -694,19 +702,20 @@ export default function ReportScreen() {
       >
 
 
+        {isCogsAdmin && <ChoiceTabs value={activeReportView} onValueChange={setReportView} buttons={[{ value: 'sales', label: 'Sales' }, { value: 'cogs', label: 'COGS & quantities' }]} />}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><ChoiceTabs style={{ flex: 1 }} value={selectedReport} onValueChange={(value) => setSelectedReport(value as ReportType)} buttons={REPORT_TILES.map((tile) => ({ value: tile.type, label: { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', rolling: 'Last X days' }[tile.type] }))} /><IconButton icon="information-outline" accessibilityLabel={`About ${REPORT_LABELS[selectedReport]}`} onPress={() => setTileInfo(REPORT_TILES.find((tile) => tile.type === selectedReport) || null)} /></View>
         {isPhoneLayout ? <View style={styles.phonePeriodRow}>
           {selectedReport !== 'rolling' && <Pressable accessibilityRole="button" accessibilityLabel="Previous report period" onPress={() => shiftSelectedPeriod('previous')} style={({ pressed }) => [styles.phonePeriodButton, pressed && styles.periodPressed]}><Text style={styles.phonePeriodLabel}>{'‹\nPrevious'}</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel={`Report period: ${periodTitle}`} accessibilityState={{ disabled: selectedReport === 'rolling' }} disabled={selectedReport === 'rolling'} onPress={() => openDatePicker('current')} style={({ pressed }) => [styles.phonePeriodButton, pressed && styles.periodPressed]}><Text style={styles.phonePeriodLabel}>{selectedReport === 'daily' ? parseLocalDate(selectedDate).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) + '\n' + parseLocalDate(selectedDate).getFullYear() : periodTitle}</Text></Pressable>
           {selectedReport !== 'rolling' && <Pressable accessibilityRole="button" accessibilityLabel="Next report period" onPress={() => shiftSelectedPeriod('next')} style={({ pressed }) => [styles.phonePeriodButton, pressed && styles.periodPressed]}><Text style={styles.phonePeriodLabel}>Next ›</Text></Pressable>}
-          <ManualPrintButton printers={appSettings.printerSaved} label="Print report" disabled={loading || refreshing || isPrintingReport} loading={isPrintingReport} onSelectPrinter={(printer) => printer ? printReportToPrinter(printer) : false} renderTrigger={({ onPress, disabled, loading: printing }) => <Pressable accessibilityRole="button" accessibilityLabel="Print report" accessibilityState={{ disabled, busy: printing }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.phonePeriodButton, pressed && styles.periodPressed, disabled && styles.periodDisabled]}>{printing ? <ActivityIndicator size="small" color={t.color.primary} /> : <Text style={styles.phonePeriodLabel}>{'Print\nreport'}</Text>}</Pressable>} />
+          {activeReportView === 'sales' && <ManualPrintButton printers={appSettings.printerSaved} label="Print report" disabled={loading || refreshing || isPrintingReport || Boolean(reportError)} loading={isPrintingReport} onSelectPrinter={(printer) => printer ? printReportToPrinter(printer) : false} renderTrigger={({ onPress, disabled, loading: printing }) => <Pressable accessibilityRole="button" accessibilityLabel="Print report" accessibilityState={{ disabled, busy: printing }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.phonePeriodButton, pressed && styles.periodPressed, disabled && styles.periodDisabled]}>{printing ? <ActivityIndicator size="small" color={t.color.primary} /> : <Text style={styles.phonePeriodLabel}>{'Print\nreport'}</Text>}</Pressable>} />}
         </View> : <View style={styles.headerRow}>
           <View style={styles.periodActions}>
             {selectedReport !== 'rolling' && <Button mode="outlined" contentStyle={{ minHeight: 48 }} onPress={() => shiftSelectedPeriod('previous')}>‹ Previous</Button>}
             <Button mode="outlined" contentStyle={{ minHeight: 48 }} disabled={selectedReport === 'rolling'} onPress={() => openDatePicker('current')}>{periodTitle}</Button>
             {selectedReport !== 'rolling' && <Button mode="outlined" contentStyle={{ minHeight: 48 }} onPress={() => shiftSelectedPeriod('next')}>Next ›</Button>}
           </View>
-          <ManualPrintButton printers={appSettings.printerSaved} label="Print report" disabled={loading || refreshing || isPrintingReport} loading={isPrintingReport} onSelectPrinter={(printer) => printer ? printReportToPrinter(printer) : false} />
+          {activeReportView === 'sales' && <ManualPrintButton printers={appSettings.printerSaved} label="Print report" disabled={loading || refreshing || isPrintingReport || Boolean(reportError)} loading={isPrintingReport} onSelectPrinter={(printer) => printer ? printReportToPrinter(printer) : false} />}
         </View>}
 
         {selectedReport === 'rolling' ? (
@@ -726,6 +735,10 @@ export default function ReportScreen() {
             <ActivityIndicator size="large" color={t.color.primary} />
             <Text style={styles.emptyText}>Loading report...</Text>
           </View>
+        ) : reportError ? (
+          <Panel><Text style={styles.panelTitle}>Report unavailable</Text><Text style={styles.panelSubtitle}>{reportError}</Text><Button onPress={() => void loadReport()}>Retry</Button></Panel>
+        ) : activeReportView === 'cogs' ? (
+          <CogsReport orders={currentOrders} range={currentRange} />
         ) : (
           <>
             <View style={styles.statGrid}>

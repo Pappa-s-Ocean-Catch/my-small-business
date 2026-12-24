@@ -9,7 +9,8 @@ import { WorkspaceHeader } from '@/components/ui';
 import { useWindowDimensions } from 'react-native';
 import { designTokens as t } from '@/lib/redesign';
 import { FormField, SectionHeader, Panel } from '@/components/ui';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Card, Checkbox, Chip, Icon, IconButton, Portal, Switch, Text } from 'react-native-paper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -198,7 +199,7 @@ export default function MenuManagementScreen() {
   useEffect(() => { if (categoryDialogVisible) setCategoryBaseline(JSON.stringify(categoryForm)); }, [categoryDialogVisible]);
 
 
-  const loadData = async (showRefresh = false) => {
+  const loadData = useCallback(async (showRefresh = false) => {
     try {
       if (showRefresh) setRefreshing(true);
       else setLoading(true);
@@ -220,11 +221,10 @@ export default function MenuManagementScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    void loadData();
   }, []);
+
+  // Refresh inventory choices after creating or editing stock products in the app.
+  useFocusEffect(useCallback(() => { void loadData(); }, [loadData]));
 
   const topLevelCategories = useMemo(
     () => categories.filter((category) => !category.parent_category_id),
